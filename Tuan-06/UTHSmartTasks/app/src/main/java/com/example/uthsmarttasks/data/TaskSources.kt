@@ -44,7 +44,7 @@ class TaskSources(
     private val useDemo: Boolean,
     val accountUids: Flow<String?> = flowOf(null),
     val currentUid: () -> String? = { null },
-    private val signedInSource: (String) -> TaskSource = ::FirestoreTaskSource
+    private val signedInSource: (String) -> TaskSource = { FirestoreTaskSource(it) }
 ) {
     fun forAccount(uid: String?): TaskSource = when {
         uid != null -> signedInSource(uid)
@@ -81,8 +81,8 @@ private class DemoTaskSource : TaskSource {
     override suspend fun delete(task: Task) { snapshot = snapshot.filterNot { it.id == task.id } }
 }
 
-private class FirestoreTaskSource(uid: String) : TaskSource {
-    private val cloud = CloudTasks(uid)
+internal class FirestoreTaskSource(private val cloud: CloudTasks) : TaskSource {
+    constructor(uid: String) : this(CloudTasks(uid))
     private val writeFailures = Channel<TaskSourceUpdate.WriteFailed>(Channel.BUFFERED)
     override val mode = TaskSourceMode.FIRESTORE
     override var snapshot: List<Task> = emptyList()

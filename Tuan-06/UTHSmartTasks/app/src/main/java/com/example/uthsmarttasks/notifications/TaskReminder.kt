@@ -62,15 +62,19 @@ object TaskReminder {
     fun scheduleDailySummary(context: Context, enabled: Boolean) {
         cancel(context, DAILY_SUMMARY_ID)
         if (!enabled) return
-        val calendar = Calendar.getInstance().apply {
+        val at = dailySummaryTime(System.currentTimeMillis())
+        setAlarm(context, at, pendingIntent(context, DAILY_SUMMARY_ID, "", "", "21:00"))
+    }
+
+    internal fun dailySummaryTime(now: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Long =
+        Calendar.getInstance(zone).apply {
+            timeInMillis = now
             set(Calendar.HOUR_OF_DAY, 21)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
-        }
-        setAlarm(context, calendar.timeInMillis, pendingIntent(context, DAILY_SUMMARY_ID, "", "", "21:00"))
-    }
+            if (timeInMillis <= now) add(Calendar.DAY_OF_YEAR, 1)
+        }.timeInMillis
 
     fun sync(context: Context, tasks: List<Task>, enabled: Boolean) {
         val prefs = planPrefs(context)

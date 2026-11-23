@@ -22,7 +22,12 @@ interface AvatarRepository {
     suspend fun upload(uid: String, uri: Uri): Bitmap
 }
 
-internal class AvatarStorage(private val context: Context) : AvatarRepository {
+internal class AvatarStorage(
+    private val context: Context,
+    private val storage: () -> FirebaseStorage = {
+        FirebaseStorage.getInstance().apply { useEmulator("10.0.2.2", 9199) }
+    }
+) : AvatarRepository {
     private companion object {
         const val MAX_BYTES = 1024 * 1024L
         const val MAX_DIMENSION = 512
@@ -33,8 +38,7 @@ internal class AvatarStorage(private val context: Context) : AvatarRepository {
 
     private val emulator by lazy {
         check(isAvailable)
-        FirebaseStorage.getInstance().apply {
-            useEmulator("10.0.2.2", 9199)
+        storage().apply {
             maxDownloadRetryTimeMillis = 5_000
             maxUploadRetryTimeMillis = 8_000
         }
