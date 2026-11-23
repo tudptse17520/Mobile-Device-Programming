@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.uthsmarttasks.BuildConfig
+import com.example.uthsmarttasks.data.SettingsRepository
 import com.example.uthsmarttasks.model.PatchTaskRequest
 import com.example.uthsmarttasks.model.SampleTasks
 import com.example.uthsmarttasks.model.Subtask
@@ -40,22 +41,15 @@ data class TaskUiState(
     val taskListLoadFailed: Boolean = false,
     val cloudUid: String? = null,
     val syncStatus: String? = null,
-    val themeId: String = "light",
-    val accentId: String = "blue",
-    val fontScale: Float = 1f,
-    val remindersEnabled: Boolean = true,
-    val notificationSound: Boolean = true,
-    val dailySummary: Boolean = false,
     val demoMode: Boolean = BuildConfig.MOCK_API_TOKEN.isBlank()
-) {
-    val darkTheme: Boolean get() = themeId == "dark"
-}
+)
 
 class TaskViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: TaskRepository = ApiClient.taskRepository,
     private val offlineDemo: Boolean = BuildConfig.MOCK_API_TOKEN.isBlank(),
-    private val savedState: SavedStateHandle = SavedStateHandle()
+    private val savedState: SavedStateHandle = SavedStateHandle(),
+    val settingsRepository: SettingsRepository = SettingsRepository(application)
 ) : AndroidViewModel(application) {
     constructor(application: Application, savedState: SavedStateHandle) :
         this(application, ApiClient.taskRepository, BuildConfig.MOCK_API_TOKEN.isBlank(), savedState)
@@ -63,19 +57,8 @@ class TaskViewModel @JvmOverloads constructor(
     private companion object {
         const val FORM_KEY = "task-form"
     }
-    private val preferences = application.getSharedPreferences("uth_todo_settings", Application.MODE_PRIVATE)
-    private val initialTheme = preferences.getString("theme", "light") ?: "light"
     private val _uiState = MutableStateFlow(
-        TaskUiState(
-            tasks = if (offlineDemo) SampleTasks.items else emptyList(),
-            demoMode = offlineDemo,
-            themeId = initialTheme,
-            accentId = preferences.getString("accent", "blue") ?: "blue",
-            fontScale = preferences.getFloat("font_scale", 1f),
-            remindersEnabled = preferences.getBoolean("reminders", true),
-            notificationSound = preferences.getBoolean("notification_sound", true),
-            dailySummary = preferences.getBoolean("daily_summary", false)
-        )
+        TaskUiState(tasks = if (offlineDemo) SampleTasks.items else emptyList(), demoMode = offlineDemo)
     )
     val uiState = _uiState.asStateFlow()
     private val _taskForm = MutableStateFlow(
@@ -93,7 +76,17 @@ class TaskViewModel @JvmOverloads constructor(
     private var guestSessionStarted = false
 
     init {
-        TaskReminder.scheduleDailySummary(getApplication(), _uiState.value.dailySummary)
+        var previous = settingsRepository.settings.value
+        TaskReminder.scheduleDailySummary(getApplication(), previous.dailySummary)
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                if (settings.remindersEnabled != previous.remindersEnabled) scheduleReminders()
+                if (settings.dailySummary != previous.dailySummary) {
+                    TaskReminder.scheduleDailySummary(getApplication(), settings.dailySummary)
+                }
+                previous = settings
+            }
+        }
     }
 
     fun enableCloudSync() {
@@ -126,7 +119,7 @@ class TaskViewModel @JvmOverloads constructor(
                 message = null, messageIsError = false, syncStatus = null
             )
         }
-        if (!firstStart) TaskReminder.scheduleDailySummary(getApplication(), _uiState.value.dailySummary)
+        if (!firstStart) TaskReminder.scheduleDailySummary(getApplication(), settingsRepository.settings.value.dailySummary)
         if (uid != null) loadTasks()
     }
 
@@ -367,46 +360,8 @@ class TaskViewModel @JvmOverloads constructor(
         }
     }
 
-    fun setTheme(themeId: String) {
-        if (themeId !in setOf("light", "dark", "auto")) return
-        preferences.edit().putString("theme", themeId).apply()
-        _uiState.update { it.copy(themeId = themeId) }
-    }
-
-    fun setAccent(accentId: String) {
-        if (accentId !in setOf("blue", "green", "orange", "purple")) return
-        preferences.edit().putString("accent", accentId).apply()
-        _uiState.update { it.copy(accentId = accentId) }
-    }
-
-    fun setFontScale(scale: Float) {
-        val safeScale = scale.coerceIn(.85f, 1.2f)
-        preferences.edit().putFloat("font_scale", safeScale).apply()
-        _uiState.update { it.copy(fontScale = safeScale) }
-    }
-
-    fun setReminderEnabled(enabled: Boolean) {
-        preferences.edit().putBoolean("reminders", enabled).apply()
-        _uiState.update { it.copy(remindersEnabled = enabled) }
-        scheduleReminders()
-    }
-
-    fun setNotificationSound(enabled: Boolean) {
-        preferences.edit().putBoolean("notification_sound", enabled).apply()
-        _uiState.update { it.copy(notificationSound = enabled) }
-    }
-
-    fun setDailySummary(enabled: Boolean) {
-        preferences.edit().putBoolean("daily_summary", enabled).apply()
-        _uiState.update { it.copy(dailySummary = enabled) }
-        TaskReminder.scheduleDailySummary(getApplication(), enabled)
-    }
-
-    fun toggleTheme() = setTheme(if (_uiState.value.darkTheme) "light" else "dark")
-
-    fun scheduleReminders() {
-        val state = _uiState.value
-        TaskReminder.sync(getApplication(), state.tasks, state.remindersEnabled)
+    private fun scheduleReminders() {
+        TaskReminder.sync(getApplication(), _uiState.value.tasks, settingsRepository.settings.value.remindersEnabled)
     }
 
     private fun updateLocal(task: Task, message: String) {

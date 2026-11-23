@@ -6,7 +6,6 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipDescription
-import android.graphics.Bitmap
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -77,33 +76,34 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.uthsmarttasks.R
 import com.example.uthsmarttasks.BuildConfig
-import com.example.uthsmarttasks.auth.repository.AvatarStorage
 import com.example.uthsmarttasks.model.Subtask
 import com.example.uthsmarttasks.model.Task
 import com.example.uthsmarttasks.model.CreateTaskRequest
 import com.example.uthsmarttasks.model.tasksForToday
 import com.example.uthsmarttasks.viewmodel.TaskViewModel
-import com.example.uthsmarttasks.viewmodel.TaskUiState
 import com.example.uthsmarttasks.viewmodel.TaskFormState
 import com.example.uthsmarttasks.viewmodel.taskDateFromToday
 import com.example.uthsmarttasks.viewmodel.NotificationItem
 import com.example.uthsmarttasks.viewmodel.NotificationKind
 import com.example.uthsmarttasks.viewmodel.NotificationViewModel
 import com.example.uthsmarttasks.viewmodel.formatTaskDate
+import com.example.uthsmarttasks.data.TodoSettings
+import com.example.uthsmarttasks.viewmodel.SettingsViewModel
+import com.example.uthsmarttasks.viewmodel.ProfileViewModel
+import com.example.uthsmarttasks.viewmodel.ProfileTaskSummary
+import com.example.uthsmarttasks.viewmodel.AvatarUiState
+import com.example.uthsmarttasks.viewmodel.PushTokenState
 import com.example.uthsmarttasks.data.NotificationPreferences
 import com.example.uthsmarttasks.auth.model.AuthUiState
 import com.example.uthsmarttasks.auth.ui.AuthViewModel
 import com.example.uthsmarttasks.ui.theme.TodoAccents
 import com.example.uthsmarttasks.notifications.TaskReminder
-import com.google.firebase.messaging.FirebaseMessaging
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 
 private val Blue: Color @Composable get() = MaterialTheme.colorScheme.primary
 private val PaleBlue: Color @Composable get() = if (MaterialTheme.colorScheme.background == Color.Black) Color(0xFF1E2A4D) else Color(0xFFE6EDFF)
@@ -137,6 +137,11 @@ fun TodoApp(
     }
     val notifications: NotificationViewModel = viewModel(factory = notificationFactory)
     val notificationState by notifications.uiState.collectAsStateWithLifecycle()
+    val settingsFactory = remember(viewModel) { SettingsViewModel.factory(viewModel.settingsRepository) }
+    val preferences: SettingsViewModel = viewModel(factory = settingsFactory)
+    val settings by preferences.settings.collectAsStateWithLifecycle()
+    val profileFactory = remember(viewModel, context) { ProfileViewModel.factory(viewModel.uiState, context) }
+    val profile: ProfileViewModel = viewModel(factory = profileFactory)
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) TaskReminder.restore(context)
     }
@@ -194,8 +199,8 @@ fun TodoApp(
     LaunchedEffect(guestMode, state.cloudUid) {
         if (guestMode) viewModel.startGuestSession()
     }
-    LaunchedEffect(page, state.remindersEnabled, state.dailySummary) {
-        val remindersInUse = state.remindersEnabled || state.dailySummary
+    LaunchedEffect(page, settings.remindersEnabled, settings.dailySummary) {
+        val remindersInUse = settings.remindersEnabled || settings.dailySummary
         if (requestNotificationPermissionOnHome && page == Page.HOME.name && remindersInUse &&
             !notifications.permissionRequested
         ) {
@@ -328,15 +333,19 @@ fun TodoApp(
                     onDelete = { task -> viewModel.deleteTask(task) { page = detailReturn } }
                 ) else EmptyDetail { page = detailReturn }
                 Page.SETTINGS -> SettingsScreen(
-                    settings = state,
+                    settings = settings,
                     authState = authState,
-                    onTheme = viewModel::setTheme,
-                    onAccent = viewModel::setAccent,
-                    onFontScale = viewModel::setFontScale,
-                    onReminders = viewModel::setReminderEnabled,
-                    onSound = viewModel::setNotificationSound,
-                    onDailySummary = viewModel::setDailySummary,
+                    onTheme = preferences::setTheme,
+                    onAccent = preferences::setAccent,
+                    onFontScale = preferences::setFontScale,
+                    onReminders = preferences::setReminders,
+                    onSound = preferences::setNotificationSound,
+                    onDailySummary = preferences::setDailySummary,
                     onNotifications = { go(Page.NOTIFICATIONS) },
+                    pushTokenControl = {
+                        val pushToken by preferences.pushToken.collectAsStateWithLifecycle()
+                        PushTestControl(pushToken, preferences::requestPushToken, preferences::finishCopy, preferences::leavePushTokenControl)
+                    },
                     onNotificationDemo = {
                         notifications.startDemo()
                         go(Page.NOTIFICATION_DEMO)
@@ -363,20 +372,28 @@ fun TodoApp(
                         go(Page.LOGIN)
                     }
                 )
-                Page.PROFILE -> ProfileScreen(
-                    tasks = state.tasks,
-                    taskListLoadFailed = state.taskListLoadFailed,
-                    syncStatus = state.syncStatus,
-                    authState = authState,
-                    avatarUid = state.cloudUid,
-                    onBack = { go(Page.SETTINGS) },
-                    onLogin = { go(Page.LOGIN) },
-                    onUpdateName = authViewModel::updateDisplayName,
-                    profileError = profileError,
-                    onDismissProfileError = authViewModel::dismissProfileError,
-                    onSync = viewModel::loadTasks,
-                    onSignOut = { guestMode = false; authViewModel.signOut(context); go(Page.LOGIN) }
-                )
+                Page.PROFILE -> {
+                    val avatar by profile.avatar.collectAsStateWithLifecycle()
+                    val summary by profile.taskSummary.collectAsStateWithLifecycle()
+                    val uid = state.cloudUid
+                    DisposableEffect(profile, uid) {
+                        profile.showAvatar(uid)
+                        onDispose { profile.clearAvatar() }
+                    }
+                    ProfileScreen(
+                        taskSummary = summary,
+                        authState = authState,
+                        avatar = if (avatar.uid == uid) avatar else AvatarUiState(),
+                        onAvatarSelected = { uri -> if (uid != null) profile.selectAvatar(uid, uri) },
+                        onBack = { go(Page.SETTINGS) },
+                        onLogin = { go(Page.LOGIN) },
+                        onUpdateName = authViewModel::updateDisplayName,
+                        profileError = profileError,
+                        onDismissProfileError = authViewModel::dismissProfileError,
+                        onSync = viewModel::loadTasks,
+                        onSignOut = { guestMode = false; authViewModel.signOut(context); go(Page.LOGIN) }
+                    )
+                }
                 Page.NOTIFICATIONS -> NotificationsScreen(
                     items = notificationState.items,
                     onMarkRead = { keys -> notifications.markTaskNotificationsRead(notificationState.accountUid, keys) },
@@ -1043,7 +1060,7 @@ private fun FormValueRow(icon: Int, label: String, value: String, onClick: () ->
 
 @Composable
 private fun SettingsScreen(
-    settings: TaskUiState,
+    settings: TodoSettings,
     authState: AuthUiState,
     onTheme: (String) -> Unit,
     onAccent: (String) -> Unit,
@@ -1053,6 +1070,7 @@ private fun SettingsScreen(
     onDailySummary: (Boolean) -> Unit,
     onNotifications: () -> Unit,
     onNotificationDemo: () -> Unit,
+    pushTokenControl: @Composable () -> Unit,
     onRequestNotifications: () -> Unit,
     onNotificationSettings: () -> Unit,
     onExactAlarmSettings: (() -> Unit)?,
@@ -1152,7 +1170,7 @@ private fun SettingsScreen(
                 }
                 if (BuildConfig.DEBUG) {
                     HorizontalDivider(color = SurfaceGray)
-                    PushTestControl()
+                    pushTokenControl()
                 }
             }
         }
@@ -1264,11 +1282,10 @@ private fun SettingRow(title: String, subtitle: String, onClick: () -> Unit, val
 
 @Composable
 private fun ProfileScreen(
-    tasks: List<Task>,
-    taskListLoadFailed: Boolean,
-    syncStatus: String?,
+    taskSummary: ProfileTaskSummary,
     authState: AuthUiState,
-    avatarUid: String?,
+    avatar: AvatarUiState,
+    onAvatarSelected: (Uri) -> Unit,
     onBack: () -> Unit,
     onLogin: () -> Unit,
     onUpdateName: (String) -> Unit,
@@ -1278,7 +1295,6 @@ private fun ProfileScreen(
     onSignOut: () -> Unit
 ) {
     val user = authState as? AuthUiState.Success
-    val complete = tasks.count { it.done }
     var showEditName by rememberSaveable { mutableStateOf(false) }
     var showPrivacyInfo by remember { mutableStateOf(false) }
     var editedName by rememberSaveable(user?.displayName) { mutableStateOf(user?.displayName.orEmpty()) }
@@ -1303,9 +1319,7 @@ private fun ProfileScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            key(avatarUid) {
-                ProfileAvatar(user?.displayName ?: "Khách", avatarUid)
-            }
+            ProfileAvatar(user?.displayName ?: "Khách", avatar, onAvatarSelected)
             Text(user?.displayName ?: "Khách", Modifier.padding(top = 4.dp), color = Ink, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
             Text(user?.email ?: "Chưa liên kết tài khoản", color = Muted, fontSize = 14.sp, lineHeight = 18.sp)
             if (user != null) {
@@ -1317,7 +1331,7 @@ private fun ProfileScreen(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard(if (taskListLoadFailed) "–" else "$complete", "Việc đã xong", Modifier.weight(1f))
+            StatCard(taskSummary.completed, "Việc đã xong", Modifier.weight(1f))
             StatCard("–", "Chuỗi liên tiếp", Modifier.weight(1f))
             StatCard("–", "Đúng hạn", Modifier.weight(1f))
         }
@@ -1341,7 +1355,7 @@ private fun ProfileScreen(
         }
         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column {
-                ProfileActionRow(R.drawable.ic_figma_profile_sync, "Đồng bộ dữ liệu", syncStatus ?: "Đồng bộ ngay", onSync)
+                ProfileActionRow(R.drawable.ic_figma_profile_sync, "Đồng bộ dữ liệu", taskSummary.syncStatus ?: "Đồng bộ ngay", onSync)
                 HorizontalDivider(color = RowDivider)
                 ProfileActionRow(R.drawable.ic_figma_lock, "Quyền riêng tư", null) { showPrivacyInfo = true }
             }
@@ -1388,95 +1402,55 @@ private fun ProfileScreen(
 }
 
 @Composable
-private fun PushTestControl() {
+private fun PushTestControl(
+    state: PushTokenState,
+    onRequest: () -> Unit,
+    onCopied: (Boolean) -> Unit,
+    onLeave: () -> Unit
+) {
     val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    var loading by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Sao chép") }
-    SettingRow("Mã FCM kiểm thử", status, onClick = {
-        if (!loading) {
-            scope.launch {
-                loading = true
-                status = "Đang lấy mã…"
-                try {
-                    val token = FirebaseMessaging.getInstance().token.await()
-                    val clip = ClipData.newPlainText("Mã FCM kiểm thử", token)
-                    clip.description.extras = PersistableBundle().apply {
-                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                    }
-                    clipboard.setClipEntry(ClipEntry(clip))
-                    status = "Đã sao chép"
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    status = "Lấy mã thất bại"
-                } finally {
-                    loading = false
-                }
+    DisposableEffect(Unit) { onDispose { onLeave() } }
+    LaunchedEffect(state.pendingCopy) {
+        val token = state.pendingCopy ?: return@LaunchedEffect
+        try {
+            val clip = ClipData.newPlainText("Mã FCM kiểm thử", token)
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
             }
+            clipboard.setClipEntry(ClipEntry(clip))
+            onCopied(true)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            onCopied(false)
         }
-    })
+    }
+    SettingRow("Mã FCM kiểm thử", state.status, onClick = onRequest)
 }
 
 @Composable
-private fun ProfileAvatar(name: String, uid: String?) {
-    val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
-    val canEdit = uid != null && AvatarStorage.isAvailable
-    var picture by remember { mutableStateOf<Bitmap?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
+private fun ProfileAvatar(name: String, state: AvatarUiState, onSelect: (Uri) -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uid != null && uri != null && canEdit) {
-            scope.launch {
-                busy = true
-                errorMessage = null
-                try {
-                    picture = AvatarStorage.upload(context, uid, uri)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    errorMessage = "Không lưu được ảnh. Kiểm tra Storage Emulator rồi thử lại."
-                } finally {
-                    busy = false
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(uid, canEdit) {
-        if (uid != null && canEdit) {
-            busy = true
-            try {
-                picture = AvatarStorage.load(uid)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                errorMessage = "Không tải được ảnh từ Storage Emulator."
-            } finally {
-                busy = false
-            }
-        }
+        if (uri != null) onSelect(uri)
     }
 
     Box {
-        val image = picture
+        val image = state.picture
         if (image == null) Avatar(name, size = 88.dp)
         else Image(image.asImageBitmap(), "Ảnh đại diện", Modifier.size(88.dp).clip(CircleShape), contentScale = ContentScale.Crop)
         Box(
             Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp).size(36.dp)
                 .background(Blue, CircleShape).border(3.dp, MaterialTheme.colorScheme.background, CircleShape)
-                .then(if (canEdit) Modifier.clickable(enabled = !busy, role = Role.Button) {
+                .then(if (state.canEdit) Modifier.clickable(enabled = !state.busy, role = Role.Button) {
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 } else Modifier),
             contentAlignment = Alignment.Center
         ) {
-            Icon(painterResource(R.drawable.ic_figma_camera), if (canEdit) "Đổi ảnh đại diện" else null, tint = Color.White, modifier = Modifier.size(15.dp))
+            Icon(painterResource(R.drawable.ic_figma_camera), if (state.canEdit) "Đổi ảnh đại diện" else null, tint = Color.White, modifier = Modifier.size(15.dp))
         }
     }
-    if (busy) Text("Đang xử lý ảnh…", color = Muted, style = MaterialTheme.typography.labelSmall)
-    errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
+    if (state.busy) Text("Đang xử lý ảnh…", color = Muted, style = MaterialTheme.typography.labelSmall)
+    state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
 }
 
 @Composable

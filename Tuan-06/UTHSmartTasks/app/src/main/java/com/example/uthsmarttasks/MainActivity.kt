@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
         taskViewModel.enableCloudSync()
         setContent {
             val authViewModel: AuthViewModel = viewModel()
-            val settings = taskViewModel.uiState.collectAsStateWithLifecycle().value
+            val settings = taskViewModel.settingsRepository.settings.collectAsStateWithLifecycle().value
             val isDark = settings.themeId == "dark" || (settings.themeId == "auto" && isSystemInDarkTheme())
             val colors = todoColors(isDark, settings.accentId)
             SideEffect {

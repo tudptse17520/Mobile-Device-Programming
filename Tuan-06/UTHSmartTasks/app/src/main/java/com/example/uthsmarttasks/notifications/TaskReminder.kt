@@ -1,5 +1,7 @@
 package com.example.uthsmarttasks.notifications
 
+import com.example.uthsmarttasks.data.SettingsRepository
+
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -29,7 +31,6 @@ object TaskReminder {
     private val gson = Gson()
 
     private fun planPrefs(context: Context) = context.getSharedPreferences("uth_reminder_plan", Context.MODE_PRIVATE)
-    private fun settings(context: Context) = context.getSharedPreferences("uth_todo_settings", Context.MODE_PRIVATE)
 
     private data class Reminder(val id: Int, val title: String, val date: String, val time: String)
 
@@ -89,11 +90,11 @@ object TaskReminder {
     }
 
     fun restore(context: Context) {
-        val settings = settings(context)
-        if (settings.getBoolean("reminders", true)) {
+        val settings = SettingsRepository.read(context)
+        if (settings.remindersEnabled) {
             plan(context).forEach { schedule(context, it) }
         }
-        scheduleDailySummary(context, settings.getBoolean("daily_summary", false))
+        scheduleDailySummary(context, settings.dailySummary)
     }
 
     fun canScheduleExactly(context: Context): Boolean =
@@ -164,20 +165,20 @@ object TaskReminder {
         planPrefs(context).getString("delivered_${reminder.id}", null) == "${reminder.date} ${reminder.time}"
 
     internal fun deliver(context: Context, id: Int, title: String, date: String, time: String) {
-        val settings = settings(context)
+        val settings = SettingsRepository.read(context)
         val summary = id == DAILY_SUMMARY_ID
         if (summary) {
-            if (!settings.getBoolean("daily_summary", false)) return
+            if (!settings.dailySummary) return
             scheduleDailySummary(context, true)
         } else {
             val reminder = Reminder(id, title, date, time)
             val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(System.currentTimeMillis())
-            if (!settings.getBoolean("reminders", true) || date != today || reminder !in plan(context) ||
+            if (!settings.remindersEnabled || date != today || reminder !in plan(context) ||
                 wasDelivered(context, reminder)) return
         }
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         createChannel(context)
-        val soundEnabled = settings.getBoolean("notification_sound", true)
+        val soundEnabled = settings.notificationSound
         val channelId = if (soundEnabled) CHANNEL_WITH_SOUND else CHANNEL_SILENT
         val isDailySummary = id == DAILY_SUMMARY_ID
         val notification = NotificationCompat.Builder(context, channelId)

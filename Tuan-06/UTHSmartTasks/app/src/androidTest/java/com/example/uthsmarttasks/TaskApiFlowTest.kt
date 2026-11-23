@@ -91,10 +91,10 @@ class TaskApiFlowTest {
             ui.runOnUiThread {
                 WindowCompat.setDecorFitsSystemWindows(ui.activity.window, false)
                 vm = TaskViewModel(context, repository, false)
-                vm.setTheme("light")
+                vm.settingsRepository.setTheme("light")
             }
             ui.setContent {
-                val state = vm.uiState.collectAsState().value
+                val state = vm.settingsRepository.settings.collectAsState().value
                 MaterialTheme(colorScheme = todoColors(state.themeId == "dark"), typography = AppTypography) {
                     TodoApp(vm, auth)
                 }
