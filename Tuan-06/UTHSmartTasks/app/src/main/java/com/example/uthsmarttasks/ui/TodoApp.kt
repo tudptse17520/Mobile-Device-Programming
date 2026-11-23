@@ -89,6 +89,8 @@ import com.example.uthsmarttasks.viewmodel.taskDateFromToday
 import com.example.uthsmarttasks.viewmodel.NotificationItem
 import com.example.uthsmarttasks.viewmodel.NotificationKind
 import com.example.uthsmarttasks.viewmodel.NotificationViewModel
+import com.example.uthsmarttasks.viewmodel.formatTaskDate
+import com.example.uthsmarttasks.data.NotificationPreferences
 import com.example.uthsmarttasks.auth.model.AuthUiState
 import com.example.uthsmarttasks.auth.ui.AuthViewModel
 import com.example.uthsmarttasks.ui.theme.TodoAccents
@@ -127,15 +129,14 @@ fun TodoApp(
     requestNotificationPermissionOnHome: Boolean = false
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val notificationDemo: NotificationViewModel = viewModel()
     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
     val profileError by authViewModel.profileError.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val notificationPrefs = remember { context.getSharedPreferences("uth_notifications", android.content.Context.MODE_PRIVATE) }
-    val notificationReadKey = state.cloudUid?.let { "read_$it" } ?: "read"
-    var readNotificationKeys by remember(notificationReadKey) {
-        mutableStateOf(notificationPrefs.getStringSet(notificationReadKey, emptySet())?.toSet() ?: emptySet())
+    val notificationFactory = remember(viewModel, context) {
+        NotificationViewModel.factory(viewModel.uiState, NotificationPreferences(context.applicationContext))
     }
+    val notifications: NotificationViewModel = viewModel(factory = notificationFactory)
+    val notificationState by notifications.uiState.collectAsStateWithLifecycle()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) TaskReminder.restore(context)
     }
@@ -146,7 +147,7 @@ fun TodoApp(
     fun requestNotificationPermission() {
         if (!needsNotificationPermission()) return
         notificationPermissionLauncher.launch(notificationPermission)
-        notificationPrefs.edit().putBoolean("permission_requested", true).apply()
+        notifications.recordPermissionRequest()
     }
 
     var guestMode by rememberSaveable { mutableStateOf(false) }
@@ -182,6 +183,11 @@ fun TodoApp(
             else -> Page.HOME.name
         }
     }
+    LifecycleResumeEffect(notifications) {
+        notifications.refreshTime()
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(page) { notifications.refreshTime() }
     LaunchedEffect(state.message) {
         if (state.message != null && !state.messageIsError) { delay(3_000); viewModel.clearMessage() }
     }
@@ -191,7 +197,7 @@ fun TodoApp(
     LaunchedEffect(page, state.remindersEnabled, state.dailySummary) {
         val remindersInUse = state.remindersEnabled || state.dailySummary
         if (requestNotificationPermissionOnHome && page == Page.HOME.name && remindersInUse &&
-            !notificationPrefs.getBoolean("permission_requested", false)
+            !notifications.permissionRequested
         ) {
             requestNotificationPermission()
         }
@@ -268,7 +274,7 @@ fun TodoApp(
                 Page.HOME -> HomeScreen(
                     tasks = state.tasks,
                     loading = state.loading,
-                    readNotificationKeys = readNotificationKeys,
+                    hasUnreadNotifications = notificationState.hasUnread,
                     displayName = (authState as? AuthUiState.Success)?.displayName,
                     onTask = { id -> selectedTaskId = id; viewModel.loadTask(id) { page = detailReturn }; go(Page.DETAIL) },
                     onDone = viewModel::toggleDone,
@@ -332,7 +338,7 @@ fun TodoApp(
                     onDailySummary = viewModel::setDailySummary,
                     onNotifications = { go(Page.NOTIFICATIONS) },
                     onNotificationDemo = {
-                        notificationDemo.startDemo()
+                        notifications.startDemo()
                         go(Page.NOTIFICATION_DEMO)
                     },
                     onRequestNotifications = {
@@ -372,23 +378,20 @@ fun TodoApp(
                     onSignOut = { guestMode = false; authViewModel.signOut(context); go(Page.LOGIN) }
                 )
                 Page.NOTIFICATIONS -> NotificationsScreen(
-                    items = taskNotifications(state.tasks, readNotificationKeys),
-                    onMarkRead = { keys ->
-                        readNotificationKeys = readNotificationKeys + keys
-                        notificationPrefs.edit().putStringSet(notificationReadKey, readNotificationKeys).apply()
-                    },
+                    items = notificationState.items,
+                    onMarkRead = { keys -> notifications.markTaskNotificationsRead(notificationState.accountUid, keys) },
                     onAddTask = { go(Page.ADD) },
                     onReminderSettings = { go(Page.SETTINGS) }
                 )
                 Page.NOTIFICATION_DEMO -> {
-                    val items by notificationDemo.notifications.collectAsStateWithLifecycle()
-                    LaunchedEffect(notificationDemo) { notificationDemo.startDemoIfNeeded() }
+                    val items by notifications.notifications.collectAsStateWithLifecycle()
+                    LaunchedEffect(notifications) { notifications.startDemoIfNeeded() }
                     NotificationsScreen(
                         items = items,
-                        onMarkRead = notificationDemo::markRead,
+                        onMarkRead = notifications::markRead,
                         onAddTask = { go(Page.ADD) },
                         onReminderSettings = { go(Page.SETTINGS) },
-                        onReplay = notificationDemo::startDemo
+                        onReplay = notifications::startDemo
                     )
                 }
                 Page.START -> StartScreen(onContinue = { go(Page.ONBOARDING) })
@@ -407,16 +410,11 @@ fun TodoApp(
 
 @Composable
 private fun HomeScreen(
-    tasks: List<Task>, loading: Boolean, readNotificationKeys: Set<String>, displayName: String?, onTask: (Int) -> Unit,
+    tasks: List<Task>, loading: Boolean, hasUnreadNotifications: Boolean, displayName: String?, onTask: (Int) -> Unit,
     onDone: (Task) -> Unit, onRefresh: () -> Unit, onNotifications: () -> Unit,
     onProfile: () -> Unit, onCategory: (String) -> Unit
 ) {
     val todayTasks = tasksForToday(tasks)
-    val nowKey = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-    val hasUpcomingReminder = tasks.any { task ->
-        task.date.isNotBlank() && (task.done || task.remind || "${task.date} ${task.time}" < nowKey) &&
-            notificationKey(task, nowKey) !in readNotificationKeys
-    }
     val done = todayTasks.count { it.done }
     val percent = if (todayTasks.isEmpty()) 0 else (done * 100 / todayTasks.size)
     val studyLeft = tasks.count { it.category == "study" && !it.done }
@@ -438,7 +436,7 @@ private fun HomeScreen(
             Box(Modifier.size(44.dp).clip(CircleShape).background(bellSurface)
                 .clickable(role = Role.Button, onClick = onNotifications), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_figma_bell), "Thông báo", tint = Ink, modifier = Modifier.size(22.dp))
-                if (hasUpcomingReminder) {
+                if (hasUnreadNotifications) {
                     val badge = RoundedCornerShape(4.dp)
                     Box(Modifier.align(Alignment.TopEnd).offset(x = (-11).dp, y = 10.dp).size(12.dp)
                         .background(Color(0xFFE5484D), badge).border(2.dp, bellSurface, badge))
@@ -640,22 +638,6 @@ private fun CategoryTag(category: String, expanded: Boolean = false) {
 @Composable
 private fun PriorityBadge(priority: String) {
     if (priority == "high") Text("Gấp", Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFFDE7E7)).padding(horizontal = 7.dp, vertical = 3.dp), color = Color(0xFFB42318), style = MaterialTheme.typography.labelSmall)
-}
-
-private fun formatTaskDate(date: String): String {
-    val parser = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    val value = runCatching { parser.parse(date) }.getOrNull() ?: return date
-    val today = Calendar.getInstance()
-    val taskDay = Calendar.getInstance().apply { time = value }
-    fun dayKey(c: Calendar) = parser.format(c.time)
-    val tomorrow = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
-    val sunday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, (Calendar.SUNDAY - get(Calendar.DAY_OF_WEEK) + 7) % 7) }
-    return when {
-        dayKey(taskDay) == dayKey(today) -> "Hôm nay"
-        dayKey(taskDay) == dayKey(tomorrow) -> "Ngày mai"
-        taskDay.after(today) && dayKey(taskDay) <= dayKey(sunday) -> "Tuần này"
-        else -> SimpleDateFormat("EEE, dd/MM", Locale.forLanguageTag("vi")).format(value)
-    }
 }
 
 @Composable
@@ -1536,43 +1518,6 @@ private fun StatCard(value: String, label: String, modifier: Modifier = Modifier
             Text(label, color = Muted, fontSize = 12.sp, lineHeight = 15.sp)
         }
     }
-}
-
-private fun notificationCategory(task: Task, now: String) = when {
-    task.done -> "Đã hoàn thành"
-    "${task.date} ${task.time}" < now -> "Đã quá hạn"
-    else -> "Sắp đến hạn"
-}
-
-private fun notificationKey(task: Task, now: String): String {
-    val base = "${task.id}:${task.date}:${task.time}"
-    val category = notificationCategory(task, now)
-    return if (category == "Sắp đến hạn") base else "$base:$category"
-}
-
-private fun taskNotifications(tasks: List<Task>, readKeys: Set<String>): List<NotificationItem> {
-    val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-    return tasks.filter { it.date.isNotBlank() && (it.done || it.remind || "${it.date} ${it.time}" < now) }
-        .sortedWith(compareBy<Task> { it.date }.thenBy { it.time })
-        .map { task ->
-            val key = notificationKey(task, now)
-            val category = notificationCategory(task, now)
-            val kind = when (category) {
-                "Đã quá hạn" -> NotificationKind.OVERDUE
-                "Đã hoàn thành" -> NotificationKind.COMPLETED
-                else -> NotificationKind.REMINDER
-            }
-            val summary = when (kind) {
-                NotificationKind.OVERDUE -> "${task.title} chưa xong."
-                NotificationKind.COMPLETED -> "Bạn đã hoàn thành ${task.title}."
-                NotificationKind.REMINDER -> "${task.title} lúc ${task.time}."
-            }
-            val dateLabel = formatTaskDate(task.date)
-            NotificationItem(
-                key, kind, if (task.done) "Làm tốt lắm!" else category,
-                summary, if (dateLabel == "Hôm nay") task.time else dateLabel, unread = key !in readKeys
-            )
-        }
 }
 
 @Composable
