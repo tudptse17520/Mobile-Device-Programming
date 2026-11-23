@@ -22,6 +22,11 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
 class AuthRepository(
@@ -29,6 +34,15 @@ class AuthRepository(
 ) {
     val currentUser: FirebaseUser?
         get() = auth?.currentUser
+
+    fun accountUids(): Flow<String?> {
+        val firebaseAuth = auth ?: return flowOf(null)
+        return callbackFlow {
+            val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser?.uid) }
+            firebaseAuth.addAuthStateListener(listener)
+            awaitClose { firebaseAuth.removeAuthStateListener(listener) }
+        }.distinctUntilChanged()
+    }
 
     // Web client ID (client_type 3) do plugin google-services sinh ra từ google-services.json
     private fun getServerClientId(context: Context): String =

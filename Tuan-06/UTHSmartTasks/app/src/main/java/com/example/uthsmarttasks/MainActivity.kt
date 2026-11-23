@@ -23,7 +23,7 @@ import com.example.uthsmarttasks.ui.theme.todoColors
 import com.example.uthsmarttasks.viewmodel.TaskViewModel
 
 class MainActivity : ComponentActivity() {
-    private val taskViewModel: TaskViewModel by viewModels()
+    private val taskViewModel: TaskViewModel by viewModels { TaskViewModel.factory(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

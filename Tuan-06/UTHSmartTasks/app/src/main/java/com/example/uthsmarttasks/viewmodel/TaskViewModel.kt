@@ -1,204 +1,174 @@
 package com.example.uthsmarttasks.viewmodel
 
-import android.app.Application
+import android.content.Context
 import android.os.Bundle
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewModelScope
 import com.example.uthsmarttasks.BuildConfig
+import com.example.uthsmarttasks.auth.repository.AuthRepository
 import com.example.uthsmarttasks.data.SettingsRepository
+import com.example.uthsmarttasks.data.TaskSource
+import com.example.uthsmarttasks.data.TaskSourceMode
+import com.example.uthsmarttasks.data.TaskSourceUpdate
+import com.example.uthsmarttasks.data.TaskSources
+import com.example.uthsmarttasks.model.CreateTaskRequest
 import com.example.uthsmarttasks.model.PatchTaskRequest
-import com.example.uthsmarttasks.model.SampleTasks
 import com.example.uthsmarttasks.model.Subtask
 import com.example.uthsmarttasks.model.Task
-import com.example.uthsmarttasks.model.CreateTaskRequest
 import com.example.uthsmarttasks.model.changesFrom
-import com.example.uthsmarttasks.model.applyTo
-import com.example.uthsmarttasks.network.TaskRepository
-import com.example.uthsmarttasks.network.TaskApiException
 import com.example.uthsmarttasks.network.ApiClient
-import com.example.uthsmarttasks.network.CloudTasks
-import com.example.uthsmarttasks.network.SyncDiagnostics
-import com.example.uthsmarttasks.notifications.TaskReminder
-import com.example.uthsmarttasks.auth.repository.defaultFirebaseAuth
-import com.google.android.gms.tasks.Task as FirebaseOperation
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.FirebaseFirestoreException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import com.example.uthsmarttasks.network.TaskApiException
+import com.example.uthsmarttasks.notifications.AndroidReminderScheduler
+import com.example.uthsmarttasks.notifications.ReminderScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.random.Random
 
 data class TaskUiState(
-    val tasks: List<Task> = if (BuildConfig.MOCK_API_TOKEN.isBlank()) SampleTasks.items else emptyList(),
+    val tasks: List<Task> = emptyList(),
     val loading: Boolean = false,
     val message: String? = null,
     val messageIsError: Boolean = false,
     val taskListLoadFailed: Boolean = false,
     val cloudUid: String? = null,
     val syncStatus: String? = null,
-    val demoMode: Boolean = BuildConfig.MOCK_API_TOKEN.isBlank()
+    val demoMode: Boolean = false
 )
 
-class TaskViewModel @JvmOverloads constructor(
-    application: Application,
-    private val repository: TaskRepository = ApiClient.taskRepository,
-    private val offlineDemo: Boolean = BuildConfig.MOCK_API_TOKEN.isBlank(),
-    private val savedState: SavedStateHandle = SavedStateHandle(),
-    val settingsRepository: SettingsRepository = SettingsRepository(application)
-) : AndroidViewModel(application) {
-    constructor(application: Application, savedState: SavedStateHandle) :
-        this(application, ApiClient.taskRepository, BuildConfig.MOCK_API_TOKEN.isBlank(), savedState)
-
-    private companion object {
-        const val FORM_KEY = "task-form"
-    }
-    private val _uiState = MutableStateFlow(
-        TaskUiState(tasks = if (offlineDemo) SampleTasks.items else emptyList(), demoMode = offlineDemo)
-    )
+class TaskViewModel(
+    private val sources: TaskSources,
+    val settingsRepository: SettingsRepository,
+    private val reminders: ReminderScheduler,
+    private val savedState: SavedStateHandle = SavedStateHandle()
+) : ViewModel() {
+    private var source = sources.forAccount(null)
+    private val _uiState = MutableStateFlow(initialState(null))
     val uiState = _uiState.asStateFlow()
     private val _taskForm = MutableStateFlow(
         savedState.get<Bundle>(FORM_KEY)?.let(TaskFormState::restore) ?: TaskFormState()
     )
     val taskForm = _taskForm.asStateFlow()
     private var formVersion = 0
-    private var firebaseAuth: FirebaseAuth? = null
-    private var authListener: FirebaseAuth.AuthStateListener? = null
-    private var cloud: CloudTasks? = null
-    private var cloudListener: ListenerRegistration? = null
-    private var remoteJob: Job? = null
     private var sourceVersion = 0
-    private var sourceInitialized = false
+    private var accountJob: Job? = null
+    private var observerJob: Job? = null
+    private var operationJob: Job? = null
     private var guestSessionStarted = false
 
     init {
         var previous = settingsRepository.settings.value
-        TaskReminder.scheduleDailySummary(getApplication(), previous.dailySummary)
+        reminders.dailySummary(previous.dailySummary)
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 if (settings.remindersEnabled != previous.remindersEnabled) scheduleReminders()
-                if (settings.dailySummary != previous.dailySummary) {
-                    TaskReminder.scheduleDailySummary(getApplication(), settings.dailySummary)
-                }
+                if (settings.dailySummary != previous.dailySummary) reminders.dailySummary(settings.dailySummary)
                 previous = settings
             }
         }
     }
 
-    fun enableCloudSync() {
-        if (sourceInitialized) return
-        val auth = defaultFirebaseAuth()
-        firebaseAuth = auth
-        switchSource(auth?.currentUser?.uid)
-        if (auth == null) return
-        authListener = FirebaseAuth.AuthStateListener {
-            val uid = it.currentUser?.uid
-            if (uid != _uiState.value.cloudUid) switchSource(uid)
-        }.also(auth::addAuthStateListener)
+    private fun initialState(uid: String?): TaskUiState {
+        val demo = source.mode == TaskSourceMode.DEMO
+        return TaskUiState(tasks = if (demo) source.snapshot else emptyList(), cloudUid = uid, demoMode = demo)
     }
 
-    private fun switchSource(uid: String?) {
-        val firstStart = !sourceInitialized
-        sourceInitialized = true
-        guestSessionStarted = false
-        sourceVersion++
-        remoteJob?.cancel()
-        cloudListener?.remove()
-        cloudListener = null
-        cloud = uid?.let(::CloudTasks)
-        TaskReminder.useAccount(getApplication(), uid)
-        _uiState.update {
-            it.copy(
-                tasks = if (uid == null && offlineDemo) SampleTasks.items else emptyList(),
-                cloudUid = uid, demoMode = uid == null && offlineDemo,
-                loading = false, taskListLoadFailed = false,
-                message = null, messageIsError = false, syncStatus = null
-            )
+    fun enableCloudSync() {
+        if (accountJob != null) return
+        switchAccount(sources.currentUid())
+        accountJob = viewModelScope.launch {
+            sources.accountUids.collect { uid ->
+                if (_uiState.value.cloudUid != uid) switchAccount(uid)
+            }
         }
-        if (!firstStart) TaskReminder.scheduleDailySummary(getApplication(), settingsRepository.settings.value.dailySummary)
-        if (uid != null) loadTasks()
+    }
+
+    private fun switchAccount(uid: String?) {
+        if (sourceVersion > 0) closeTaskForm()
+        sourceVersion++
+        guestSessionStarted = false
+        operationJob?.cancel()
+        observerJob?.cancel()
+        source = sources.forAccount(uid)
+        reminders.useAccount(uid)
+        _uiState.value = initialState(uid)
+        reminders.dailySummary(settingsRepository.settings.value.dailySummary)
+        if (source.mode == TaskSourceMode.FIRESTORE) observeCloud()
     }
 
     fun startGuestSession() {
-        if (guestSessionStarted || cloud != null || firebaseAuth?.currentUser != null) return
+        if (guestSessionStarted || source.mode == TaskSourceMode.FIRESTORE || sources.currentUid() != null) return
         guestSessionStarted = true
-        if (offlineDemo) scheduleReminders()
+        if (source.mode == TaskSourceMode.DEMO) scheduleReminders()
         loadTasks()
     }
 
-    private fun listenToCloud(source: CloudTasks) {
-        cloudListener?.remove()
+    private fun observeCloud() {
+        observerJob?.cancel()
+        val active = source
         _uiState.update { it.copy(loading = true, syncStatus = "Đang tải…") }
-        cloudListener = source.observe(onTasks = { tasks, pending, cached ->
-            if (cloud === source) {
-                _uiState.update {
-                    it.copy(tasks = tasks, loading = false, taskListLoadFailed = false, syncStatus = when {
-                        pending -> "Đang đồng bộ…"
-                        cached -> "Dữ liệu trên máy"
-                        else -> "Đã đồng bộ"
-                    })
-                }
-                scheduleReminders()
-            }
-        }, onError = { error ->
-            if (cloud === source) {
-                SyncDiagnostics.report("read", error)
-                _uiState.update {
-                    val permissionDenied = (error as? FirebaseFirestoreException)?.code ==
-                        FirebaseFirestoreException.Code.PERMISSION_DENIED
-                    it.copy(
-                        tasks = if (permissionDenied) emptyList() else it.tasks,
-                        loading = false, taskListLoadFailed = true, syncStatus = "Chưa đồng bộ",
-                        message = if (permissionDenied) "Firestore chưa cho phép tài khoản đọc công việc."
-                        else "Không tải được công việc từ Firestore. Vui lòng thử lại.",
-                        messageIsError = true
-                    )
-                }
-                scheduleReminders()
-            }
-        })
-    }
-
-    private fun observeWrite(operation: FirebaseOperation<Void>, source: CloudTasks, action: String) {
-        operation.addOnFailureListener {
-            if (cloud === source) {
-                SyncDiagnostics.report(action, it)
-                _uiState.update { it.copy(syncStatus = "Chưa đồng bộ", message = "Không lưu được thay đổi lên Firestore. Vui lòng thử lại.", messageIsError = true) }
+        observerJob = viewModelScope.launch {
+            active.updates().collect { update ->
+                if (active === source && accountMatches()) applyCloudUpdate(update)
             }
         }
     }
 
-    override fun onCleared() {
-        cloudListener?.remove()
-        authListener?.let { firebaseAuth?.removeAuthStateListener(it) }
-        super.onCleared()
+    private fun applyCloudUpdate(update: TaskSourceUpdate) {
+        _uiState.update { state ->
+            when (update) {
+                is TaskSourceUpdate.Snapshot -> state.copy(
+                    tasks = update.tasks, loading = false, taskListLoadFailed = false,
+                    syncStatus = when {
+                        update.pending -> "Đang đồng bộ…"
+                        update.cached -> "Dữ liệu trên máy"
+                        else -> "Đã đồng bộ"
+                    }
+                )
+                is TaskSourceUpdate.ReadFailed -> state.copy(
+                    tasks = if (update.permissionDenied) emptyList() else state.tasks,
+                    loading = false, taskListLoadFailed = true, syncStatus = "Chưa đồng bộ",
+                    message = if (update.permissionDenied) "Firestore chưa cho phép tài khoản đọc công việc."
+                    else "Không tải được công việc từ Firestore. Vui lòng thử lại.",
+                    messageIsError = true
+                )
+                TaskSourceUpdate.WriteFailed -> state.copy(
+                    syncStatus = "Chưa đồng bộ",
+                    message = "Không lưu được thay đổi lên Firestore. Vui lòng thử lại.",
+                    messageIsError = true
+                )
+            }
+        }
+        if (update != TaskSourceUpdate.WriteFailed) scheduleReminders()
     }
 
     fun clearMessage() = _uiState.update { it.copy(message = null) }
 
+    private fun accountMatches(): Boolean =
+        accountJob == null || sources.currentUid() == _uiState.value.cloudUid
+
     fun loadTask(id: Int, onMissing: () -> Unit = {}) {
-        if (cloud != null || _uiState.value.demoMode || _uiState.value.loading) return
-        runRemote(null, onMissing = onMissing) {
-            repository.loadTask(id)
-        }
+        if (source.mode != TaskSourceMode.TRY_APPS) return
+        runOperation(null, onMissing = onMissing) { refreshTask(id) }
     }
 
     fun loadTasks() {
         if (_uiState.value.loading) return
-        cloud?.let { listenToCloud(it); return }
-        if (_uiState.value.demoMode) {
-            _uiState.update { it.copy(message = "Đang dùng dữ liệu mẫu trên máy") }
-            return
+        when (source.mode) {
+            TaskSourceMode.FIRESTORE -> observeCloud()
+            TaskSourceMode.DEMO -> _uiState.update { it.copy(message = "Đang dùng dữ liệu mẫu trên máy") }
+            TaskSourceMode.TRY_APPS -> runOperation(null, isTaskListLoad = true) { refresh() }
         }
-        runRemote(null, isTaskListLoad = true) { repository.loadTasks() }
     }
 
     fun loadTasksOnListEntry() {
-        if (cloud == null && !_uiState.value.demoMode) loadTasks()
+        if (source.mode == TaskSourceMode.TRY_APPS) loadTasks()
     }
 
     fun toggleDone(task: Task) {
@@ -240,7 +210,7 @@ class TaskViewModel @JvmOverloads constructor(
         val currentFormVersion = formVersion
         val currentSourceVersion = sourceVersion
         val onSaved: (Int) -> Unit = { id ->
-            if (formVersion == currentFormVersion && sourceVersion == currentSourceVersion) {
+            if (formVersion == currentFormVersion && sourceVersion == currentSourceVersion && accountMatches()) {
                 closeTaskForm()
                 onSuccess(id)
             }
@@ -259,31 +229,13 @@ class TaskViewModel @JvmOverloads constructor(
 
     fun createTask(request: CreateTaskRequest, onSuccess: (Int) -> Unit = {}) {
         if (_uiState.value.loading) return
-        cloud?.let { source ->
-            if (_uiState.value.taskListLoadFailed) {
-                _uiState.update { it.copy(message = "Hãy tải lại công việc từ Firestore trước khi thêm.", messageIsError = true) }
-                return
+        if (source.mode == TaskSourceMode.FIRESTORE && _uiState.value.taskListLoadFailed) {
+            _uiState.update {
+                it.copy(message = "Hãy tải lại công việc từ Firestore trước khi thêm.", messageIsError = true)
             }
-            val tasks = _uiState.value.tasks
-            val id = generateSequence { Random.nextInt(1, Int.MAX_VALUE) }.first { id -> tasks.none { it.id == id } }
-            val task = Task(id, request.title, request.note, request.category, request.date,
-                request.time, request.priority, request.remind)
-            observeWrite(source.create(task), source, "create")
-            _uiState.update { it.copy(tasks = it.tasks + task, syncStatus = "Đang đồng bộ…") }
-            scheduleReminders()
-            onSuccess(id)
             return
         }
-        if (_uiState.value.demoMode) {
-            val newId = (_uiState.value.tasks.maxOfOrNull { it.id } ?: 0) + 1
-            val task = Task(newId, request.title, request.note, request.category, request.date,
-                request.time, request.priority, request.remind)
-            _uiState.update { it.copy(tasks = it.tasks + task, message = "Đã thêm công việc") }
-            scheduleReminders()
-            onSuccess(newId)
-            return
-        }
-        runRemote("Đã thêm công việc") { onSuccess(repository.create(request).id) }
+        runOperation("Đã thêm công việc", onSuccess = onSuccess) { create(request) }
     }
 
     fun updateTask(task: Task, request: CreateTaskRequest, onSuccess: () -> Unit = {}) {
@@ -322,77 +274,88 @@ class TaskViewModel @JvmOverloads constructor(
     }
 
     private fun patch(task: Task, request: PatchTaskRequest, message: String, onSuccess: () -> Unit = {}) {
-        if (_uiState.value.loading) return
-        cloud?.let { source ->
-            if (_uiState.value.taskListLoadFailed || _uiState.value.tasks.none { it.id == task.id }) return
-            observeWrite(source.patch(task.id, request), source, "update")
-            replaceTask(request.applyTo(task))
-            _uiState.update { it.copy(syncStatus = "Đang đồng bộ…") }
-            onSuccess()
-            return
-        }
-        if (_uiState.value.demoMode) {
-            updateLocal(request.applyTo(task), message)
-            onSuccess()
-        } else runRemote(message) {
-            repository.patch(task.id, request)
-            onSuccess()
-        }
+        if (!canChangeTask(task)) return
+        runOperation(message, onSuccess = { onSuccess() }) { patch(task, request) }
     }
 
     fun deleteTask(task: Task, onSuccess: () -> Unit = {}) {
-        if (_uiState.value.loading) return
-        cloud?.let { source ->
-            if (_uiState.value.taskListLoadFailed || _uiState.value.tasks.none { it.id == task.id }) return
-            observeWrite(source.delete(task.id), source, "delete")
-            _uiState.update { it.copy(tasks = it.tasks.filterNot { item -> item.id == task.id }, syncStatus = "Đang đồng bộ…") }
-            scheduleReminders()
-            onSuccess()
-            return
-        }
-        if (_uiState.value.demoMode) {
-            _uiState.update { it.copy(tasks = it.tasks.filterNot { item -> item.id == task.id }, message = "Đã xóa công việc") }
-            scheduleReminders()
-            onSuccess()
-        } else runRemote("Đã xóa công việc") {
-            repository.delete(task.id)
-            onSuccess()
-        }
+        if (!canChangeTask(task)) return
+        runOperation("Đã xóa công việc", onSuccess = { onSuccess() }) { delete(task) }
+    }
+
+    private fun canChangeTask(task: Task): Boolean {
+        if (_uiState.value.loading) return false
+        return source.mode != TaskSourceMode.FIRESTORE ||
+            (!_uiState.value.taskListLoadFailed && _uiState.value.tasks.any { it.id == task.id })
     }
 
     private fun scheduleReminders() {
-        TaskReminder.sync(getApplication(), _uiState.value.tasks, settingsRepository.settings.value.remindersEnabled)
+        reminders.sync(_uiState.value.tasks, settingsRepository.settings.value.remindersEnabled)
     }
 
-    private fun updateLocal(task: Task, message: String) {
-        replaceTask(task)
-        _uiState.update { it.copy(message = message) }
-    }
-
-    private fun replaceTask(task: Task) {
-        _uiState.update { state -> state.copy(tasks = state.tasks.map { if (it.id == task.id) task else it }) }
-        scheduleReminders()
-    }
-
-    private fun runRemote(successMessage: String?, onMissing: () -> Unit = {}, isTaskListLoad: Boolean = false, action: suspend () -> Unit) {
-        if (_uiState.value.loading) return
-        _uiState.update { it.copy(loading = true, message = null, messageIsError = false) }
+    private fun <T> runOperation(
+        successMessage: String?,
+        onMissing: () -> Unit = {},
+        isTaskListLoad: Boolean = false,
+        onSuccess: (T) -> Unit = {},
+        action: suspend TaskSource.() -> T
+    ) {
+        if (_uiState.value.loading || !accountMatches()) return
+        val active = source
         val version = sourceVersion
-        remoteJob = viewModelScope.launch {
-            try {
-                action()
-                if (version != sourceVersion) return@launch
-                val tasks = repository.snapshot()
-                _uiState.update { it.copy(tasks = tasks, loading = false, message = successMessage, messageIsError = false, taskListLoadFailed = if (isTaskListLoad) false else it.taskListLoadFailed) }
-                scheduleReminders()
-            } catch (e: CancellationException) {
-                if (version == sourceVersion) _uiState.update { it.copy(loading = false) }
-                throw e
-            } catch (e: TaskApiException) {
-                if (e.status == 404) onMissing()
-                _uiState.update { it.copy(loading = false, message = e.message, messageIsError = true, taskListLoadFailed = isTaskListLoad || it.taskListLoadFailed) }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(loading = false, message = "Không thể kết nối hoặc đọc dữ liệu API. Vui lòng thử lại.", messageIsError = true, taskListLoadFailed = isTaskListLoad || it.taskListLoadFailed) }
+        val remote = active.mode == TaskSourceMode.TRY_APPS
+        if (remote) _uiState.update { it.copy(loading = true, message = null, messageIsError = false) }
+        operationJob = viewModelScope.launch {
+            val result = try {
+                active.action()
+            } catch (error: CancellationException) {
+                if (version == sourceVersion && remote) _uiState.update { it.copy(loading = false) }
+                throw error
+            } catch (error: Exception) {
+                if (version == sourceVersion && accountMatches()) {
+                    val apiError = error as? TaskApiException
+                    _uiState.update {
+                        it.copy(
+                            loading = false,
+                            message = apiError?.message ?: "Không thể kết nối hoặc đọc dữ liệu API. Vui lòng thử lại.",
+                            messageIsError = true,
+                            taskListLoadFailed = isTaskListLoad || it.taskListLoadFailed
+                        )
+                    }
+                    if (apiError?.status == 404) onMissing()
+                }
+                return@launch
+            }
+            if (version != sourceVersion || !accountMatches()) return@launch
+            _uiState.update { state ->
+                if (active.mode == TaskSourceMode.FIRESTORE) {
+                    state.copy(tasks = active.snapshot, syncStatus = "Đang đồng bộ…")
+                } else {
+                    state.copy(
+                        tasks = active.snapshot, loading = false, message = successMessage, messageIsError = false,
+                        taskListLoadFailed = if (isTaskListLoad) false else state.taskListLoadFailed
+                    )
+                }
+            }
+            scheduleReminders()
+            onSuccess(result)
+        }
+    }
+
+    companion object {
+        private const val FORM_KEY = "task-form"
+
+        fun factory(context: Context) = viewModelFactory {
+            val application = context.applicationContext
+            val auth = AuthRepository()
+            initializer {
+                TaskViewModel(
+                    TaskSources(ApiClient.taskRepository, BuildConfig.MOCK_API_TOKEN.isBlank(),
+                        auth.accountUids(), { auth.currentUser?.uid }),
+                    SettingsRepository(application),
+                    AndroidReminderScheduler(application),
+                    createSavedStateHandle()
+                )
             }
         }
     }

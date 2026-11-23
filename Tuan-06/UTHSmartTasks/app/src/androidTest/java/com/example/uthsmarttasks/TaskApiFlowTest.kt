@@ -25,6 +25,9 @@ import com.example.uthsmarttasks.network.TaskRepository
 import com.example.uthsmarttasks.ui.TodoApp
 import com.example.uthsmarttasks.ui.theme.AppTypography
 import com.example.uthsmarttasks.ui.theme.todoColors
+import com.example.uthsmarttasks.data.SettingsRepository
+import com.example.uthsmarttasks.data.TaskSources
+import com.example.uthsmarttasks.notifications.AndroidReminderScheduler
 import com.example.uthsmarttasks.viewmodel.TaskViewModel
 import com.example.uthsmarttasks.viewmodel.taskDateFromToday
 import com.google.gson.Gson
@@ -90,7 +93,7 @@ class TaskApiFlowTest {
             val repository = TaskRepository(ApiClient.create(server.url("/").toString()))
             ui.runOnUiThread {
                 WindowCompat.setDecorFitsSystemWindows(ui.activity.window, false)
-                vm = TaskViewModel(context, repository, false)
+                vm = TaskViewModel(TaskSources(repository, useDemo = false), SettingsRepository(context), AndroidReminderScheduler(context))
                 vm.settingsRepository.setTheme("light")
             }
             ui.setContent {
@@ -179,7 +182,7 @@ class TaskApiFlowTest {
             server.enqueue(MockResponse().setBody(gson.toJson(listOf(task))))
             val repository = TaskRepository(ApiClient.create(server.url("/").toString()))
             ui.runOnUiThread {
-                vm = TaskViewModel(context, repository, false)
+                vm = TaskViewModel(TaskSources(repository, useDemo = false), SettingsRepository(context), AndroidReminderScheduler(context))
                 vm.startGuestSession()
             }
             ui.setContent { MaterialTheme { TodoApp(vm, androidx.lifecycle.viewmodel.compose.viewModel()) } }
@@ -211,7 +214,7 @@ class TaskApiFlowTest {
             server.enqueue(MockResponse().setBody("[]"))
             val repository = TaskRepository(ApiClient.create(server.url("/").toString()))
             val auth = AuthViewModel(AuthRepository(FirebaseAuth.getInstance(testApp)))
-            ui.runOnUiThread { vm = TaskViewModel(context, repository, false) }
+            ui.runOnUiThread { vm = TaskViewModel(TaskSources(repository, useDemo = false), SettingsRepository(context), AndroidReminderScheduler(context)) }
             ui.setContent {
                 MaterialTheme(colorScheme = todoColors(false), typography = AppTypography) { TodoApp(vm, auth) }
             }
@@ -261,7 +264,7 @@ class TaskApiFlowTest {
             val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
             val repository = TaskRepository(ApiClient.create(server.url("/mock/teach/").toString()))
             ui.runOnUiThread {
-                vm = TaskViewModel(context, repository, false)
+                vm = TaskViewModel(TaskSources(repository, useDemo = false), SettingsRepository(context), AndroidReminderScheduler(context))
                 vm.startGuestSession()
             }
             ui.setContent { MaterialTheme { TodoApp(vm, androidx.lifecycle.viewmodel.compose.viewModel()) } }
