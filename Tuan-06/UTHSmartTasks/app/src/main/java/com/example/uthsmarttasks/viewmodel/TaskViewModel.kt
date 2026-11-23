@@ -28,8 +28,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 data class TaskUiState(
     val tasks: List<Task> = emptyList(),
@@ -51,6 +55,15 @@ class TaskViewModel(
     private var source = sources.forAccount(null)
     private val _uiState = MutableStateFlow(initialState(null))
     val uiState = _uiState.asStateFlow()
+    private val clock = MutableStateFlow(Calendar.getInstance())
+    private val listQuery = savedState.getStateFlow(LIST_QUERY, "")
+    private val listFilter = MutableStateFlow(
+        TaskFilter.entries.firstOrNull { it.name == savedState.get<String>(LIST_FILTER) } ?: TaskFilter.ALL
+    )
+    val home = combine(uiState, clock, ::homeTasks)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, homeTasks(uiState.value, clock.value))
+    val list = combine(uiState, listQuery, listFilter, ::taskList)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, taskList(uiState.value, listQuery.value, listFilter.value))
     private val _taskForm = MutableStateFlow(
         savedState.get<Bundle>(FORM_KEY)?.let(TaskFormState::restore) ?: TaskFormState()
     )
@@ -149,6 +162,26 @@ class TaskViewModel(
     }
 
     fun clearMessage() = _uiState.update { it.copy(message = null) }
+
+    fun refreshDate() {
+        clock.value = Calendar.getInstance()
+    }
+
+    fun showTasks(filter: TaskFilter) {
+        savedState[LIST_FILTER] = filter.name
+        listFilter.value = filter
+    }
+
+    fun searchTasks(query: String) {
+        savedState[LIST_QUERY] = query
+    }
+
+    fun detail(task: Task) = TaskDetailUiState(
+        task,
+        "${formatTaskDate(task.date, clock.value)}, ${task.time}",
+        if (task.remind) "Trước 15 phút" else "Tắt",
+        task.subtasks.count { it.done }
+    )
 
     private fun accountMatches(): Boolean =
         accountJob == null || sources.currentUid() == _uiState.value.cloudUid
@@ -344,6 +377,8 @@ class TaskViewModel(
 
     companion object {
         private const val FORM_KEY = "task-form"
+        private const val LIST_QUERY = "task-list-query"
+        private const val LIST_FILTER = "task-list-filter"
 
         fun factory(context: Context) = viewModelFactory {
             val application = context.applicationContext

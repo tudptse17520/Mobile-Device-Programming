@@ -6,11 +6,11 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.uthsmarttasks.R
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -44,12 +44,11 @@ class AuthRepository(
         }.distinctUntilChanged()
     }
 
-    // Web client ID (client_type 3) do plugin google-services sinh ra từ google-services.json
-    private fun getServerClientId(context: Context): String =
-        context.getString(R.string.default_web_client_id)
-    suspend fun signInWithGoogle(activityContext: Context): Result<FirebaseUser> {
+    suspend fun signInWithGoogle(
+        clientId: String,
+        getCredential: suspend (GetCredentialRequest) -> GetCredentialResponse
+    ): Result<FirebaseUser> {
         val firebaseAuth = auth
-        val clientId = getServerClientId(activityContext)
         if (firebaseAuth == null || clientId.isBlank()) {
             return Result.failure(Exception("Chưa có cấu hình Google Sign-In. Bạn có thể dùng thử với chế độ khách."))
         }
@@ -60,8 +59,7 @@ class AuthRepository(
                 .addCredentialOption(googleOption)
                 .build()
 
-            val response = CredentialManager.create(activityContext)
-                .getCredential(activityContext, request)
+            val response = getCredential(request)
             val credential = response.credential
             if (credential !is CustomCredential ||
                 credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -139,10 +137,14 @@ class AuthRepository(
         }
     }
 
-    suspend fun updateDisplayName(name: String): Result<FirebaseUser> = runCatching {
+    suspend fun updateDisplayName(name: String): Result<FirebaseUser> = try {
         val user = auth?.currentUser ?: error("Vui lòng đăng nhập lại để sửa hồ sơ.")
         user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(name.trim()).build()).await()
-        user
+        Result.success(user)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Result.failure(error)
     }
 
     private companion object {
