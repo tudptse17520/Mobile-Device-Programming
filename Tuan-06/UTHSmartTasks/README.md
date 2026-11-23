@@ -2,6 +2,12 @@
 
 Ứng dụng Todo bằng Kotlin, Jetpack Compose, ViewModel, Retrofit, Firebase Authentication và Cloud Firestore. Các flow gồm onboarding, trang chủ, lọc/tìm kiếm danh sách, tạo/sửa/xóa công việc, đánh dấu hoàn thành, việc nhỏ trong chi tiết, nhắc giờ, thông báo, hồ sơ Google và cài đặt giao diện.
 
+## Kiến trúc
+
+- Mỗi màn Compose nhận trạng thái từ ViewModel và gửi thao tác qua callback. Điều hướng, hộp thoại, trình chọn ảnh và yêu cầu quyền thuộc tầng giao diện.
+- `TaskViewModel` cung cấp trạng thái Trang chủ, Danh sách, Chi tiết và form. `TaskSources` chọn một nguồn task cho phiên hiện tại. Khách dùng TryApps khi có token hoặc dữ liệu mẫu, còn tài khoản Google dùng Firestore theo UID.
+- `NotificationViewModel`, `SettingsViewModel` và `ProfileViewModel` xử lý trạng thái từng phần. Repository giữ phần đọc ghi cài đặt, trạng thái đã đọc, Firebase Storage và FCM. Android chịu trách nhiệm lập lịch và phát lời nhắc.
+
 ## Mock API cho chế độ khách
 
 Base URL: `https://share.tryapps.store/mock/teach/`
