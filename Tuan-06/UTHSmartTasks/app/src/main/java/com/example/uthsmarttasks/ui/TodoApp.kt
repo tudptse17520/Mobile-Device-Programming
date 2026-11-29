@@ -102,6 +102,13 @@ fun TodoApp(
         if (next == Page.LIST && page != Page.LIST.name) viewModel.loadTasksOnListEntry()
         page = next.name
     }
+    val openTask = { id: Int ->
+        selectedTaskId = id
+        go(Page.DETAIL)
+        viewModel.loadTask(id) {
+            if (page == Page.DETAIL.name && selectedTaskId == id) page = detailReturn
+        }
+    }
     BackHandler(enabled = page != Page.HOME.name && page != Page.START.name) {
         if (page == Page.ADD.name || page == Page.EDIT.name) viewModel.closeTaskForm()
         page = when (Page.valueOf(page)) {
@@ -198,7 +205,13 @@ fun TodoApp(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             val showTaskStatus = page !in listOf(Page.START.name, Page.ONBOARDING.name, Page.LOGIN.name)
-            if (showTaskStatus && state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            val screen = Page.valueOf(page)
+            val hasSkeleton = when (screen) {
+                Page.HOME, Page.LIST -> state.showListSkeleton
+                Page.NOTIFICATIONS -> notificationState.showSkeleton
+                else -> false
+            }
+            if (showTaskStatus && state.loading && !hasSkeleton) LinearProgressIndicator(Modifier.fillMaxWidth())
             state.message?.takeIf { showTaskStatus }?.let { message ->
                 Surface(color = if (state.demoMode) PaleBlue else MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,14 +221,14 @@ fun TodoApp(
                     }
                 }
             }
-            when (Page.valueOf(page)) {
+            when (screen) {
                 Page.HOME -> {
                     val home by viewModel.home.collectAsStateWithLifecycle()
                     HomeScreen(
                         state = home,
                         hasUnreadNotifications = notificationState.hasUnread,
                         displayName = (authState as? AuthUiState.Success)?.displayName,
-                        onTask = { id -> selectedTaskId = id; viewModel.loadTask(id) { page = detailReturn }; go(Page.DETAIL) },
+                        onTask = openTask,
                         onDone = viewModel::toggleDone,
                         onRefresh = { viewModel.showTasks(TaskFilter.ALL); go(Page.LIST) },
                         onNotifications = { go(Page.NOTIFICATIONS) },
@@ -227,7 +240,7 @@ fun TodoApp(
                     val list by viewModel.list.collectAsStateWithLifecycle()
                     TaskListScreen(
                         state = list,
-                        onTask = { id -> selectedTaskId = id; viewModel.loadTask(id) { page = detailReturn }; go(Page.DETAIL) },
+                        onTask = openTask,
                         onDone = viewModel::toggleDone,
                         onFilter = viewModel::showTasks,
                         onSearch = viewModel::searchTasks
@@ -342,6 +355,7 @@ fun TodoApp(
                 }
                 Page.NOTIFICATIONS -> NotificationsScreen(
                     items = notificationState.items,
+                    showSkeleton = notificationState.showSkeleton,
                     onMarkRead = { keys -> notifications.markTaskNotificationsRead(notificationState.accountUid, keys) },
                     onAddTask = { go(Page.ADD) },
                     onReminderSettings = { go(Page.SETTINGS) }

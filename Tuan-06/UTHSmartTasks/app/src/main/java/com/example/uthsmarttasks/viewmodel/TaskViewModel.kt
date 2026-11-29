@@ -35,16 +35,21 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
+enum class TaskOperation { LOAD_LIST, LOAD_DETAIL, WRITE }
+
 data class TaskUiState(
     val tasks: List<Task> = emptyList(),
-    val loading: Boolean = false,
+    val operation: TaskOperation? = null,
     val message: String? = null,
     val messageIsError: Boolean = false,
     val taskListLoadFailed: Boolean = false,
     val cloudUid: String? = null,
     val syncStatus: String? = null,
     val demoMode: Boolean = false
-)
+) {
+    val loading: Boolean get() = operation != null
+    val showListSkeleton: Boolean get() = operation == TaskOperation.LOAD_LIST && tasks.isEmpty()
+}
 
 class TaskViewModel(
     private val sources: TaskSources,
@@ -125,7 +130,7 @@ class TaskViewModel(
     private fun observeCloud() {
         observerJob?.cancel()
         val active = source
-        _uiState.update { it.copy(loading = true, syncStatus = "Đang tải…") }
+        _uiState.update { it.copy(operation = TaskOperation.LOAD_LIST, syncStatus = "Đang tải…") }
         observerJob = viewModelScope.launch {
             active.updates().collect { update ->
                 if (active === source && accountMatches()) applyCloudUpdate(update)
@@ -137,7 +142,7 @@ class TaskViewModel(
         _uiState.update { state ->
             when (update) {
                 is TaskSourceUpdate.Snapshot -> state.copy(
-                    tasks = update.tasks, loading = false, taskListLoadFailed = false,
+                    tasks = update.tasks, operation = null, taskListLoadFailed = false,
                     syncStatus = when {
                         update.pending -> "Đang đồng bộ…"
                         update.cached -> "Dữ liệu trên máy"
@@ -146,7 +151,7 @@ class TaskViewModel(
                 )
                 is TaskSourceUpdate.ReadFailed -> state.copy(
                     tasks = if (update.permissionDenied) emptyList() else state.tasks,
-                    loading = false, taskListLoadFailed = true, syncStatus = "Chưa đồng bộ",
+                    operation = null, taskListLoadFailed = true, syncStatus = "Chưa đồng bộ",
                     message = if (update.permissionDenied) "Firestore chưa cho phép tài khoản đọc công việc."
                     else "Không tải được công việc từ Firestore. Vui lòng thử lại.",
                     messageIsError = true
@@ -188,7 +193,7 @@ class TaskViewModel(
 
     fun loadTask(id: Int, onMissing: () -> Unit = {}) {
         if (source.mode != TaskSourceMode.TRY_APPS) return
-        runOperation(null, onMissing = onMissing) { refreshTask(id) }
+        runOperation(null, operation = TaskOperation.LOAD_DETAIL, onMissing = onMissing) { refreshTask(id) }
     }
 
     fun loadTasks() {
@@ -196,7 +201,7 @@ class TaskViewModel(
         when (source.mode) {
             TaskSourceMode.FIRESTORE -> observeCloud()
             TaskSourceMode.DEMO -> _uiState.update { it.copy(message = "Đang dùng dữ liệu mẫu trên máy") }
-            TaskSourceMode.TRY_APPS -> runOperation(null, isTaskListLoad = true) { refresh() }
+            TaskSourceMode.TRY_APPS -> runOperation(null, operation = TaskOperation.LOAD_LIST) { refresh() }
         }
     }
 
@@ -329,7 +334,7 @@ class TaskViewModel(
     private fun <T> runOperation(
         successMessage: String?,
         onMissing: () -> Unit = {},
-        isTaskListLoad: Boolean = false,
+        operation: TaskOperation = TaskOperation.WRITE,
         onSuccess: (T) -> Unit = {},
         action: suspend TaskSource.() -> T
     ) {
@@ -337,19 +342,20 @@ class TaskViewModel(
         val active = source
         val version = sourceVersion
         val remote = active.mode == TaskSourceMode.TRY_APPS
-        if (remote) _uiState.update { it.copy(loading = true, message = null, messageIsError = false) }
+        val isTaskListLoad = operation == TaskOperation.LOAD_LIST
+        if (remote) _uiState.update { it.copy(operation = operation, message = null, messageIsError = false) }
         operationJob = viewModelScope.launch {
             val result = try {
                 active.action()
             } catch (error: CancellationException) {
-                if (version == sourceVersion && remote) _uiState.update { it.copy(loading = false) }
+                if (version == sourceVersion && remote) _uiState.update { it.copy(operation = null) }
                 throw error
             } catch (error: Exception) {
                 if (version == sourceVersion && accountMatches()) {
                     val apiError = error as? TaskApiException
                     _uiState.update {
                         it.copy(
-                            loading = false,
+                            operation = null,
                             message = apiError?.message ?: "Không thể kết nối hoặc đọc dữ liệu API. Vui lòng thử lại.",
                             messageIsError = true,
                             taskListLoadFailed = isTaskListLoad || it.taskListLoadFailed
@@ -365,7 +371,7 @@ class TaskViewModel(
                     state.copy(tasks = active.snapshot, syncStatus = "Đang đồng bộ…")
                 } else {
                     state.copy(
-                        tasks = active.snapshot, loading = false, message = successMessage, messageIsError = false,
+                        tasks = active.snapshot, operation = null, message = successMessage, messageIsError = false,
                         taskListLoadFailed = if (isTaskListLoad) false else state.taskListLoadFailed
                     )
                 }

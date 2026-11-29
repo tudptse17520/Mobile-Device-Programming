@@ -38,7 +38,6 @@ internal fun HomeScreen(
     onDone: (Task) -> Unit, onRefresh: () -> Unit, onNotifications: () -> Unit,
     onProfile: () -> Unit, onCategory: (TaskFilter) -> Unit
 ) {
-    val percent = state.progress
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(topAfterStatusBar(60.dp)))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -63,46 +62,57 @@ internal fun HomeScreen(
             }
         }
         Spacer(Modifier.height(20.dp))
-        Card(modifier = Modifier.fillMaxWidth().heightIn(min = 121.dp), colors = CardDefaults.cardColors(containerColor = Blue), shape = RoundedCornerShape(22.dp)) {
-            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Tiến độ hôm nay", color = Color.White.copy(alpha = .9f), fontSize = 14.sp, lineHeight = 18.sp)
-                    Text("${state.doneToday}/${state.today.size} việc", color = Color.White, fontSize = 26.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold)
-                    Text(state.encouragement, color = Color.White.copy(alpha = .9f), fontSize = 14.sp, lineHeight = 18.sp)
-                }
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(72.dp)) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val thickness = 8.dp.toPx()
-                        val corner = Offset(thickness / 2, thickness / 2)
-                        val diameter = Size(size.width - thickness, size.height - thickness)
-                        val stroke = Stroke(thickness)
-                        drawArc(Color.White.copy(alpha = .28f), -90f, 360f, false, corner, diameter, style = stroke)
-                        drawArc(Color.White, -90f, percent * 3.6f, false, corner, diameter, style = stroke)
-                    }
-                    Text("$percent%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
+        if (state.showSkeleton) {
+            HomeSummarySkeleton()
+        } else {
+            HomeProgressCard(state)
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                CategorySummary("Học tập", state.studyLeft, R.drawable.ic_figma_study_category, PaleBlue, Modifier.weight(1f).clickable { onCategory(TaskFilter.STUDY) })
+                CategorySummary("Cuộc sống", state.lifeLeft, R.drawable.ic_figma_home_category, if (MaterialTheme.colorScheme.background == Color.Black) Color(0xFF3D2614) else Color(0xFFFFEBD9), Modifier.weight(1f).clickable { onCategory(TaskFilter.LIFE) })
             }
-        }
-        Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            CategorySummary("Học tập", state.studyLeft, R.drawable.ic_figma_study_category, PaleBlue, Modifier.weight(1f).clickable { onCategory(TaskFilter.STUDY) })
-            CategorySummary("Cuộc sống", state.lifeLeft, R.drawable.ic_figma_home_category, if (MaterialTheme.colorScheme.background == Color.Black) Color(0xFF3D2614) else Color(0xFFFFEBD9), Modifier.weight(1f).clickable { onCategory(TaskFilter.LIFE) })
         }
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Việc hôm nay", fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), color = Ink)
-            Text(if (state.loading) "Đang tải…" else "Xem tất cả", Modifier.clickable(role = Role.Button, onClick = onRefresh), color = LinkBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(if (state.loading && !state.showSkeleton) "Đang tải…" else "Xem tất cả", Modifier.clickable(role = Role.Button, onClick = onRefresh), color = LinkBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
-        if (state.loading && !state.hasTasks) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp), color = Blue)
-        }
-        Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            state.today.forEach { task -> HomeTaskRow(task, onClick = { onTask(task.id) }, onDone = { onDone(task) }) }
-        }
-        if (state.today.isEmpty() && !state.loading) {
-            Text("Hôm nay chưa có việc nào. Bấm + để thêm nhé.", color = Muted, modifier = Modifier.padding(vertical = 18.dp))
+        if (state.showSkeleton) {
+            TaskRowsSkeleton(Modifier.padding(top = 16.dp), count = 3)
+        } else {
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                state.today.forEach { task -> HomeTaskRow(task, onClick = { onTask(task.id) }, onDone = { onDone(task) }) }
+            }
+            if (state.today.isEmpty() && !state.loading) {
+                Text("Hôm nay chưa có việc nào. Bấm + để thêm nhé.", color = Muted, modifier = Modifier.padding(vertical = 18.dp))
+            }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun HomeProgressCard(state: HomeTaskUiState) {
+    val percent = state.progress
+    Card(modifier = Modifier.fillMaxWidth().heightIn(min = 121.dp), colors = CardDefaults.cardColors(containerColor = Blue), shape = RoundedCornerShape(22.dp)) {
+        Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Tiến độ hôm nay", color = Color.White.copy(alpha = .9f), fontSize = 14.sp, lineHeight = 18.sp)
+                Text("${state.doneToday}/${state.today.size} việc", color = Color.White, fontSize = 26.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold)
+                Text(state.encouragement, color = Color.White.copy(alpha = .9f), fontSize = 14.sp, lineHeight = 18.sp)
+            }
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(72.dp)) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val thickness = 8.dp.toPx()
+                    val corner = Offset(thickness / 2, thickness / 2)
+                    val diameter = Size(size.width - thickness, size.height - thickness)
+                    val stroke = Stroke(thickness)
+                    drawArc(Color.White.copy(alpha = .28f), -90f, 360f, false, corner, diameter, style = stroke)
+                    drawArc(Color.White, -90f, percent * 3.6f, false, corner, diameter, style = stroke)
+                }
+                Text("$percent%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+        }
     }
 }
 

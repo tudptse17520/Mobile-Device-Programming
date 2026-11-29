@@ -21,7 +21,7 @@ data class HomeTaskUiState(
     val studyLeft: Int,
     val lifeLeft: Int,
     val loading: Boolean,
-    val hasTasks: Boolean
+    val showSkeleton: Boolean
 )
 
 data class TaskListUiState(
@@ -30,8 +30,7 @@ data class TaskListUiState(
     val pending: List<Task>,
     val completed: List<Task>,
     val totalPending: Int,
-    val loading: Boolean,
-    val hasTasks: Boolean
+    val showSkeleton: Boolean
 )
 
 data class TaskDetailUiState(
@@ -63,7 +62,7 @@ internal fun homeTasks(state: TaskUiState, now: Calendar): HomeTaskUiState {
         studyLeft = state.tasks.count { it.category == "study" && !it.done },
         lifeLeft = state.tasks.count { it.category == "life" && !it.done },
         loading = state.loading,
-        hasTasks = state.tasks.isNotEmpty()
+        showSkeleton = state.showListSkeleton
     )
 }
 
@@ -73,7 +72,7 @@ internal fun taskList(state: TaskUiState, query: String, filter: TaskFilter): Ta
     }
     val (pending, completed) = matches.partition { !it.done }
     return TaskListUiState(
-        query, filter, pending, completed, state.tasks.count { !it.done }, state.loading, state.tasks.isNotEmpty()
+        query, filter, pending, completed, state.tasks.count { !it.done }, state.showListSkeleton
     )
 }
 

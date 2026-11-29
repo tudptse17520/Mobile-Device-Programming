@@ -31,7 +31,8 @@ internal fun NotificationsScreen(
     onMarkRead: (Set<String>) -> Unit,
     onAddTask: () -> Unit,
     onReminderSettings: () -> Unit,
-    onReplay: (() -> Unit)? = null
+    onReplay: (() -> Unit)? = null,
+    showSkeleton: Boolean = false
 ) {
     Column(
         Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = topAfterStatusBar(60.dp), bottom = 24.dp),
@@ -50,7 +51,9 @@ internal fun NotificationsScreen(
                 }
             }
         }
-        if (items.isEmpty()) {
+        if (showSkeleton) {
+            TaskRowsSkeleton()
+        } else if (items.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 EmptyNotifications(onAddTask, onReminderSettings, onReplay)
             }

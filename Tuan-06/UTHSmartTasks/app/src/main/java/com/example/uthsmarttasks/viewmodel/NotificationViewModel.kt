@@ -33,7 +33,8 @@ data class NotificationItem(
 
 data class NotificationUiState(
     val accountUid: String? = null,
-    val items: List<NotificationItem> = emptyList()
+    val items: List<NotificationItem> = emptyList(),
+    val showSkeleton: Boolean = false
 ) {
     val hasUnread: Boolean get() = items.any { it.unread }
 }
@@ -46,7 +47,11 @@ class NotificationViewModel(
     val uiState: StateFlow<NotificationUiState> =
         combine(tasks, preferences.changes, clock) { taskState, _, now ->
             val uid = taskState.cloudUid
-            NotificationUiState(uid, taskNotifications(taskState.tasks, preferences.readKeys(uid), now))
+            NotificationUiState(
+                accountUid = uid,
+                items = taskNotifications(taskState.tasks, preferences.readKeys(uid), now),
+                showSkeleton = taskState.showListSkeleton
+            )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, NotificationUiState())
 
     val permissionRequested: Boolean get() = preferences.permissionRequested

@@ -45,7 +45,11 @@ internal fun TaskListScreen(
         Spacer(Modifier.height(topAfterStatusBar(60.dp)))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Danh sách", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            Text("${state.totalPending} việc chưa xong", color = Muted, fontSize = 14.sp)
+            if (state.showSkeleton) {
+                SkeletonBlock(Modifier.width(108.dp).height(14.dp))
+            } else {
+                Text("${state.totalPending} việc chưa xong", color = Muted, fontSize = 14.sp)
+            }
         }
         Spacer(Modifier.height(16.dp))
         Row(
@@ -72,13 +76,8 @@ internal fun TaskListScreen(
                 }
             }
         }
-        if (state.loading && state.hasTasks) {
-            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Blue)
-        }
-        if (state.loading && !state.hasTasks) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Blue)
-            }
+        if (state.showSkeleton) {
+            TaskRowsSkeleton(Modifier.padding(top = 24.dp))
         } else if (state.pending.isEmpty() && state.completed.isEmpty()) {
             Text(
                 "Không tìm thấy công việc nào.",

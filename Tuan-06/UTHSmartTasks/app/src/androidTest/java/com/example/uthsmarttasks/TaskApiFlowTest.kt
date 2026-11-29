@@ -36,6 +36,8 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.QueueDispatcher
+import okhttp3.mockwebserver.RecordedRequest
 import org.hamcrest.CoreMatchers.equalTo
 import org.junit.Assert.*
 import org.junit.Rule
@@ -44,6 +46,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.Date
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class TaskApiFlowTest {
@@ -87,6 +90,18 @@ class TaskApiFlowTest {
             Task(id = 9104, title = "Tập thể dục 30 phút", category = "life", date = today, time = "06:30", done = true)
         )
         val server = MockWebServer()
+        val initialLoad = CountDownLatch(1)
+        val refresh = CountDownLatch(1)
+        val pendingReads = listOf(initialLoad, refresh).iterator()
+        server.dispatcher = object : QueueDispatcher() {
+            @Synchronized
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/tasks" && pendingReads.hasNext()) {
+                    check(pendingReads.next().await(15, TimeUnit.SECONDS))
+                }
+                return super.dispatch(request)
+            }
+        }
         server.start()
         try {
             server.enqueue(MockResponse().setBody(gson.toJson(tasks)))
@@ -112,7 +127,24 @@ class TaskApiFlowTest {
             ui.onNodeWithText("Bắt đầu ngay").performScrollTo().performClick()
             screenshot("ui-login")
             ui.onNodeWithText("Dùng thử không cần tài khoản").performScrollTo().performClick()
+            ui.waitUntil(5_000) { vm.uiState.value.loading }
+            ui.onNodeWithContentDescription("Đang tải dữ liệu").assertIsDisplayed()
+            ui.onNodeWithText("0/0 việc").assertDoesNotExist()
+            screenshot("ui-home-loading")
+
+            ui.onNodeWithText("Danh sách").performClick()
+            ui.onNodeWithContentDescription("Đang tải dữ liệu").assertIsDisplayed()
+            ui.onNodeWithText("0 việc chưa xong").assertDoesNotExist()
+            screenshot("ui-list-loading")
+
+            ui.onNodeWithText("Thông báo").performClick()
+            ui.onNodeWithContentDescription("Đang tải dữ liệu").assertIsDisplayed()
+            ui.onNodeWithText("Chưa có thông báo nào").assertDoesNotExist()
+            ui.onNodeWithText("Trang chủ").performClick()
+            initialLoad.countDown()
             waitLoaded()
+            ui.onNodeWithContentDescription("Đang tải dữ liệu").assertDoesNotExist()
+            ui.onNodeWithText(detail.title).assertExists()
             assertEquals("/tasks", server.takeRequest(5, TimeUnit.SECONDS)?.path)
             screenshot("ui-home")
 
@@ -127,6 +159,10 @@ class TaskApiFlowTest {
 
             server.enqueue(MockResponse().setBody(gson.toJson(tasks)))
             ui.onNodeWithText("Danh sách").performClick()
+            ui.waitUntil(5_000) { vm.uiState.value.loading }
+            ui.onNodeWithText(detail.title).assertExists()
+            ui.onNodeWithContentDescription("Đang tải dữ liệu").assertDoesNotExist()
+            refresh.countDown()
             waitLoaded()
             val request = server.takeRequest(5, TimeUnit.SECONDS)
             assertEquals("GET", request?.method)
@@ -162,6 +198,8 @@ class TaskApiFlowTest {
             ui.onNodeWithText("Trang chủ").performClick()
             screenshot("ui-home-dark")
         } finally {
+            initialLoad.countDown()
+            refresh.countDown()
             settings.edit().putString("theme", previousTheme).commit()
             tasks.forEach { com.example.uthsmarttasks.notifications.TaskReminder.cancel(context, it.id) }
             testApp.delete()
