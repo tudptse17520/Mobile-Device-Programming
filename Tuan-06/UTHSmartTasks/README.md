@@ -1,65 +1,63 @@
-# UTH SmartTasks — UTH Todo V2
+# UTH Todo
 
-Ứng dụng Todo bằng Kotlin, Jetpack Compose, ViewModel, Retrofit, Firebase Authentication và Cloud Firestore. Các flow gồm onboarding, trang chủ, lọc/tìm kiếm danh sách, tạo/sửa/xóa công việc, đánh dấu hoàn thành, việc nhỏ trong chi tiết, nhắc giờ, thông báo, hồ sơ Google và cài đặt giao diện.
+**Bài thực hành Tuần 08 · Lập trình Thiết bị Di động**
 
-## Kiến trúc
+UTH Todo (UTH SmartTasks) là ứng dụng Android quản lý công việc học tập và sinh hoạt. Bản này hoàn thiện kiến trúc MVVM bằng Kotlin, Jetpack Compose và ViewModel. Chế độ khách dùng dữ liệu mẫu hoặc API TryApps. Tài khoản Google lưu và đồng bộ công việc qua Cloud Firestore.
 
-- Mỗi màn Compose nhận trạng thái từ ViewModel và gửi thao tác qua callback. Điều hướng, hộp thoại, trình chọn ảnh và yêu cầu quyền thuộc tầng giao diện.
-- `TaskViewModel` cung cấp trạng thái Trang chủ, Danh sách, Chi tiết và form. `TaskSources` chọn một nguồn task cho phiên hiện tại. Khách dùng TryApps khi có token hoặc dữ liệu mẫu, còn tài khoản Google dùng Firestore theo UID.
-- `NotificationViewModel`, `SettingsViewModel` và `ProfileViewModel` xử lý trạng thái từng phần. Repository giữ phần đọc ghi cài đặt, trạng thái đã đọc, Firebase Storage và FCM. Android chịu trách nhiệm lập lịch và phát lời nhắc.
+[Thiết kế UTH Todo V2 trên Figma](https://www.figma.com/design/ItFPuy9lA4O0vzoeGlAQtl/UTH-Mobile--Copy-?node-id=0-1&m=dev) · [Prototype, luồng và API trên TryApps](https://share.tryapps.store/p/teach/thiet-bi-di-dong/)
 
-## Mock API cho chế độ khách
+## Chạy nhanh
 
-Base URL: `https://share.tryapps.store/mock/teach/`
+1. Giải nén source và mở thư mục `UTHSmartTasks` trong Android Studio.
+2. Cài Android SDK 37 nếu IDE yêu cầu, đồng bộ Gradle rồi chạy cấu hình `app` trên máy ảo hoặc thiết bị Android 7.0 trở lên.
+3. Qua các màn giới thiệu và chọn **Dùng thử không cần tài khoản**. Chế độ này chạy được với dữ liệu mẫu ngay khi chưa đặt cấu hình Firebase hoặc token.
 
-| Method | Đường dẫn | Dùng cho |
+Để build và chạy unit test từ thư mục dự án trên Windows, dùng Gradle Wrapper:
+
+```powershell
+.\gradlew.bat assembleDebug testDebugUnitTest
+```
+
+## Tính năng
+
+| Màn hình | Có thể thử |
+|---|---|
+| Trang chủ | Xem công việc hôm nay, tiến độ hoàn thành và số việc còn lại theo nhóm. |
+| Danh sách | Tìm theo tên, lọc Học tập hoặc Cuộc sống, xem việc cần làm và đã xong. |
+| Thêm mới và Chi tiết | Tạo, sửa, xóa và đánh dấu hoàn thành. Chọn hạn, mức ưu tiên, nhắc việc và quản lý việc nhỏ. |
+| Thông báo | Xem lời nhắc, việc quá hạn và đánh dấu đã đọc. Mục **Demo thông báo MVVM** trong Cài đặt chuyển từ danh sách mẫu sang màn trống sau 10 giây. |
+| Cài đặt và Hồ sơ | Đổi giao diện, màu và cỡ chữ. Đăng nhập Google, cập nhật tên, đồng bộ và đăng xuất khi có cấu hình Firebase. |
+
+## Kiến trúc MVVM
+
+- **View** hiển thị trạng thái của màn hình bằng Compose và chuyển thao tác người dùng qua callback. Skeleton xuất hiện ở Trang chủ, Danh sách và Thông báo khi đang tải mà chưa có dữ liệu.
+- **ViewModel** quản lý trạng thái form, bộ lọc, thống kê, thông báo và hồ sơ. `TaskViewModel` là nơi bắt đầu tìm hiểu luồng công việc từ UI đến dữ liệu.
+- **Model và dữ liệu** dùng `TaskSources` để chọn dữ liệu mẫu, Retrofit hoặc Firestore theo phiên. Task của khách và của tài khoản Google được lưu riêng.
+
+## API TryApps
+
+Thêm `mockApiToken=YOUR_MOCK_API_TOKEN` vào `local.properties` ở thư mục gốc dự án, rồi build lại để chế độ khách gọi API. Dùng token do lớp cấp. Base URL là `https://share.tryapps.store/mock/teach/`.
+
+| Method | Đường dẫn | Thao tác |
 |---|---|---|
 | GET | `tasks` | Lấy danh sách |
 | GET | `tasks/{id}` | Lấy chi tiết |
 | POST | `tasks` | Tạo công việc |
-| PATCH | `tasks/{id}` | Sửa trường công việc, trạng thái và việc nhỏ |
+| PATCH | `tasks/{id}` | Sửa trường đã đổi, trạng thái hoàn thành hoặc việc nhỏ |
 | DELETE | `tasks/{id}` | Xóa công việc |
 
-Đặt Bearer token do lớp cấp trong `local.properties` tại thư mục project (file này không commit):
+TryApps dùng phản hồi mẫu. Bản demo giữ thay đổi CRUD của khách trong phiên app. Để lưu và đồng bộ giữa các thiết bị, dùng tài khoản Google với Firestore.
 
-```properties
-mockApiToken=YOUR_MOCK_API_TOKEN
-```
+## Firebase và nhắc việc
 
-Khi chưa có token, app dùng danh sách mẫu cục bộ. Dữ liệu mẫu chỉ giữ đến khi app bị đóng. Mock API có thể trả mẫu cố định thay vì lưu CRUD; giao diện vẫn báo lỗi đồng bộ khi server từ chối request.
+- **Đăng nhập và đồng bộ** cần `app/google-services.json` của ứng dụng Android đăng ký với package `com.example.uthsmarttasks`. Bật Google Sign-In, thêm fingerprint của khóa ký APK và áp dụng [`firestore.rules`](./firestore.rules) cho cơ sở dữ liệu `(default)`. Dữ liệu nằm tại `users/{uid}/tasks/{taskId}`.
+- **Nhắc việc trên Android** cần bật **Nhắc việc**, cấp quyền thông báo và bật **Nhắc tôi** khi đặt hạn trong tương lai. App đặt lịch trước hạn 15 phút trong ngày đến hạn. Mục **Nhắc đúng giờ** mở quyền báo thức trên thiết bị hỗ trợ. **Tổng kết cuối ngày** đặt lịch lúc 21:00.
+- **Firebase bổ sung** gồm Crashlytics để nhận báo cáo lỗi, FCM để thử push từ Firebase Console và Storage Emulator để thử ảnh đại diện. Trong bản debug, lấy mã thử FCM tại **Cài đặt → Thông báo Android → Mã FCM kiểm thử**.
 
-## Google Sign-In và đồng bộ task
-
-Firebase Auth dùng Credential Manager. Đặt cấu hình Android của project `uth-smart-tasks-821b9`, package `com.example.uthsmarttasks`, vào `app/google-services.json`. File này được Git bỏ qua. Cấu hình Google Sign-In phải có fingerprint SHA phù hợp với khóa ký APK.
-
-Tạo Cloud Firestore với database ID `(default)` và áp dụng `firestore.rules` bằng Firebase Console hoặc Firebase CLI đã đăng nhập:
+Để thử ảnh đại diện trên Android Emulator, khởi động Storage Emulator từ thư mục dự án rồi chọn ảnh trong Hồ sơ:
 
 ```powershell
-npx firebase-tools deploy --only firestore:rules --project uth-smart-tasks-821b9
+npx firebase-tools emulators:start --only storage --project uth-smart-tasks-821b9
 ```
 
-Khi đăng nhập Google, ứng dụng đọc và ghi task trong `users/{uid}/tasks/{taskId}`. Rules chỉ cho tài khoản sở hữu UID đó truy cập. Firestore cập nhật danh sách khi có thay đổi từ thiết bị khác và gửi các thay đổi đang chờ khi có mạng. Kho task mới bắt đầu rỗng. Task thử của chế độ khách tách riêng khỏi tài khoản Google.
-
-## Thông báo trên điện thoại
-
-Trong **Cài đặt → Thông báo**, bật **Nhắc việc** và cho phép thông báo của ứng dụng trong cài đặt Android. Mỗi task cần bật **Nhắc tôi** và có ngày giờ đến hạn trong tương lai. Lịch đặt trước hạn 15 phút, sớm nhất là đầu ngày đến hạn theo giờ máy. Sửa hạn, hoàn thành, xóa hoặc tắt nhắc việc sẽ cập nhật lịch trên thiết bị.
-
-Trên Android 12 trở lên, mục **Nhắc đúng giờ** mở quyền **Báo thức và lời nhắc**. Khi quyền chưa được cấp, Android có thể trì hoãn thông báo. Tuỳ chọn **Tổng kết cuối ngày** đặt thông báo lúc 21:00 theo giờ máy. Thiết bị khôi phục lịch đã lưu khi khởi động lại và làm mới từ Firestore khi ứng dụng nhận dữ liệu đồng bộ.
-
-## Crashlytics, FCM và ảnh đại diện
-
-- **Crashlytics** gửi báo cáo crash về project Firebase hiện có. Các lỗi Firestore được ghi có chọn lọc theo thao tác và mã lỗi, với stack trace đã bỏ thông báo gốc. Xem báo cáo trong Firebase Console → Crashlytics.
-- **FCM** nhận thông báo trên kênh **Thông báo từ máy chủ**. Trong APK debug, vào **Cài đặt → Thông báo Android → Mã FCM kiểm thử** để sao chép mã thiết bị. Trong Firebase Console → Messaging, chọn **Send test message** và dán mã đó để gửi đến thiết bị này. Điện thoại cần quyền thông báo. Lịch nhắc trước hạn 15 phút vẫn chạy trực tiếp trên Android.
-- **Ảnh đại diện** dùng Storage Emulator trên máy phát triển. Chạy lệnh bên dưới từ thư mục này, mở APK debug trên Android Emulator, đăng nhập Google rồi bấm nút camera ở **Hồ sơ** để chọn một ảnh. App lưu JPEG đã thu nhỏ vào `users/{uid}/avatar.jpg` và đọc lại khi mở Hồ sơ. Rules giới hạn quyền theo UID. Ảnh demo có thể mất khi Storage Emulator dừng nếu không xuất dữ liệu.
-
-```powershell
-npx -y firebase-tools@latest emulators:start --only storage --project uth-smart-tasks-821b9
-```
-
-## Mở và chạy
-
-Mở thư mục này trong Android Studio, chọn cấu hình `app` rồi Run. Build APK debug bằng:
-
-```powershell
-.\gradlew.bat assembleDebug
-```
+`google-services.json` và `local.properties` được cấu hình trên máy chạy dự án.
