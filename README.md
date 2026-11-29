@@ -2,11 +2,6 @@
 
 Kho lưu trữ các bài tập và sản phẩm thực hành trong quá trình học môn Lập trình Thiết bị Di động.
 
-## Dự án UTH Todo (UTH SmartTasks)
-
-- [Bản MVVM (bản nộp)](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks)
-- [Bản thực hành trước refactor](https://github.com/tudptse17520/Mobile-Device-Programming/tree/main/Tuan-06/UTHSmartTasks)
-
 ## Danh sách bài tập
 
 | Tuần | Nội dung | Bài làm |
@@ -18,3 +13,4 @@ Kho lưu trữ các bài tập và sản phẩm thực hành trong quá trình h
 | Tuần 05 | Firebase Authentication, Realtime Database, Analytics và Remote Config | [Xem bài Tuần 05](./Tuan-05/) |
 | Tuần 06 | REST API, UTH SmartTasks, quyền Android và dữ liệu thị trường crypto | [Xem bài Tuần 06](./Tuan-06/) |
 | Tuần 07 | MVVM trong UTH SmartTasks và thực hành viết skill | [Xem bài Tuần 07](./Tuan-07/) |
+| Tuần 08 | Hoàn thiện UTH Todo theo kiến trúc MVVM | [Xem bài Tuần 08](./Tuan-08/) · [Mã nguồn bản nộp](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks) |
