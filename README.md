@@ -2,6 +2,11 @@
 
 Kho lưu trữ các bài tập và sản phẩm thực hành trong quá trình học môn Lập trình Thiết bị Di động.
 
+## Dự án UTH Todo (UTH SmartTasks)
+
+- [Bản MVVM (bản nộp)](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks)
+- [Bản thực hành trước refactor](https://github.com/tudptse17520/Mobile-Device-Programming/tree/main/Tuan-06/UTHSmartTasks)
+
 ## Danh sách bài tập
 
 | Tuần | Nội dung | Bài làm |
