@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.WindowCompat
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.Espresso.pressBack
@@ -42,6 +43,11 @@ import org.hamcrest.CoreMatchers.equalTo
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -67,8 +73,9 @@ class TaskApiFlowTest {
 
     @Test fun openingListLoadsTasksAndDetailBackShowsOrigin() {
         val context = ui.activity.application
-        val settings = context.getSharedPreferences("uth_todo_settings", Application.MODE_PRIVATE)
-        val previousTheme = settings.getString("theme", null)
+        val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val settingsFile = File.createTempFile("design-audit", ".preferences_pb", context.cacheDir)
+        val testSettings = SettingsRepository(context, PreferenceDataStoreFactory.create(scope = settingsScope) { settingsFile })
         val testApp = FirebaseApp.initializeApp(context, FirebaseApp.getInstance().options, "designAudit")
         val auth = AuthViewModel(AuthRepository(FirebaseAuth.getInstance(testApp)))
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -104,12 +111,12 @@ class TaskApiFlowTest {
         }
         server.start()
         try {
+            runBlocking { testSettings.setTheme("light") }
             server.enqueue(MockResponse().setBody(gson.toJson(tasks)))
             val repository = TaskRepository(ApiClient.create(server.url("/").toString()))
             ui.runOnUiThread {
                 WindowCompat.setDecorFitsSystemWindows(ui.activity.window, false)
-                vm = TaskViewModel(TaskSources(repository, useDemo = false), SettingsRepository(context), AndroidReminderScheduler(context))
-                vm.settingsRepository.setTheme("light")
+                vm = TaskViewModel(TaskSources(repository, useDemo = false), testSettings, AndroidReminderScheduler(context))
             }
             ui.setContent {
                 val state = vm.settingsRepository.settings.collectAsState().value
@@ -195,12 +202,14 @@ class TaskApiFlowTest {
             screenshot("ui-profile")
             ui.onNodeWithText("Cài đặt").performClick()
             ui.onNodeWithText("Tối").performScrollTo().performClick()
+            ui.waitUntil(5_000) { testSettings.settings.value.themeId == "dark" }
             ui.onNodeWithText("Trang chủ").performClick()
             screenshot("ui-home-dark")
         } finally {
             initialLoad.countDown()
             refresh.countDown()
-            settings.edit().putString("theme", previousTheme).commit()
+            settingsScope.cancel()
+            settingsFile.delete()
             tasks.forEach { com.example.uthsmarttasks.notifications.TaskReminder.cancel(context, it.id) }
             testApp.delete()
             server.shutdown()

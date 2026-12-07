@@ -1,5 +1,6 @@
 package com.example.uthsmarttasks.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -11,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 data class PushTokenState(
     val status: String = "Sao chép",
@@ -26,13 +28,22 @@ class SettingsViewModel(
     val pushToken = _pushToken.asStateFlow()
     private var tokenRequest: Job? = null
 
-    fun setTheme(id: String) = repository.setTheme(id)
-    fun setAccent(id: String) = repository.setAccent(id)
-    fun setFontScale(scale: Float) = repository.setFontScale(scale)
+    fun setTheme(id: String) { saveAppearance { repository.setTheme(id) } }
+    fun setAccent(id: String) { saveAppearance { repository.setAccent(id) } }
+    fun setFontScale(scale: Float) { saveAppearance { repository.setFontScale(scale) } }
     fun setReminders(enabled: Boolean) = repository.setReminders(enabled)
     fun setNotificationSound(enabled: Boolean) = repository.setNotificationSound(enabled)
     fun setDailySummary(enabled: Boolean) = repository.setDailySummary(enabled)
 
+    private fun saveAppearance(change: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                change()
+            } catch (error: IOException) {
+                Log.w("TodoSettings", "Không lưu được cài đặt giao diện.", error)
+            }
+        }
+    }
     fun requestPushToken() {
         if (tokenRequest?.isActive == true || _pushToken.value.pendingCopy != null) return
         _pushToken.value = PushTokenState("Đang lấy mã…")

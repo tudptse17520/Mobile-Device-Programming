@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.uthsmarttasks.BuildConfig
 import com.example.uthsmarttasks.auth.repository.AuthRepository
 import com.example.uthsmarttasks.data.SettingsRepository
+import com.example.uthsmarttasks.data.GuestTaskDatabase
 import com.example.uthsmarttasks.data.TaskSource
 import com.example.uthsmarttasks.data.TaskSourceMode
 import com.example.uthsmarttasks.data.TaskSourceUpdate
@@ -21,6 +22,7 @@ import com.example.uthsmarttasks.model.Subtask
 import com.example.uthsmarttasks.model.Task
 import com.example.uthsmarttasks.model.changesFrom
 import com.example.uthsmarttasks.network.ApiClient
+import com.example.uthsmarttasks.network.TaskRepository
 import com.example.uthsmarttasks.network.TaskApiException
 import com.example.uthsmarttasks.notifications.AndroidReminderScheduler
 import com.example.uthsmarttasks.notifications.ReminderScheduler
@@ -81,6 +83,7 @@ class TaskViewModel(
     private var guestSessionStarted = false
 
     init {
+        viewModelScope.launch { settingsRepository.observeAppearance() }
         var previous = settingsRepository.settings.value
         reminders.dailySummary(previous.dailySummary)
         viewModelScope.launch {
@@ -123,7 +126,6 @@ class TaskViewModel(
     fun startGuestSession() {
         if (guestSessionStarted || source.mode == TaskSourceMode.FIRESTORE || sources.currentUid() != null) return
         guestSessionStarted = true
-        if (source.mode == TaskSourceMode.DEMO) scheduleReminders()
         loadTasks()
     }
 
@@ -200,8 +202,15 @@ class TaskViewModel(
         if (_uiState.value.loading) return
         when (source.mode) {
             TaskSourceMode.FIRESTORE -> observeCloud()
-            TaskSourceMode.DEMO -> _uiState.update { it.copy(message = "Đang dùng dữ liệu mẫu trên máy") }
-            TaskSourceMode.TRY_APPS -> runOperation(null, operation = TaskOperation.LOAD_LIST) { refresh() }
+            TaskSourceMode.DEMO -> runOperation(null, operation = TaskOperation.LOAD_LIST) { refresh() }
+            TaskSourceMode.TRY_APPS -> runOperation(null, operation = TaskOperation.LOAD_LIST) {
+                restoreCache()
+                if (this === source && accountMatches() && snapshot.isNotEmpty()) {
+                    _uiState.update { it.copy(tasks = snapshot) }
+                    scheduleReminders()
+                }
+                refresh()
+            }
         }
     }
 
@@ -341,14 +350,14 @@ class TaskViewModel(
         if (_uiState.value.loading || !accountMatches()) return
         val active = source
         val version = sourceVersion
-        val remote = active.mode == TaskSourceMode.TRY_APPS
+        val guest = active.mode != TaskSourceMode.FIRESTORE
         val isTaskListLoad = operation == TaskOperation.LOAD_LIST
-        if (remote) _uiState.update { it.copy(operation = operation, message = null, messageIsError = false) }
+        if (guest) _uiState.update { it.copy(operation = operation, message = null, messageIsError = false) }
         operationJob = viewModelScope.launch {
             val result = try {
                 active.action()
             } catch (error: CancellationException) {
-                if (version == sourceVersion && remote) _uiState.update { it.copy(operation = null) }
+                if (version == sourceVersion && guest) _uiState.update { it.copy(operation = null) }
                 throw error
             } catch (error: Exception) {
                 if (version == sourceVersion && accountMatches()) {
@@ -356,7 +365,11 @@ class TaskViewModel(
                     _uiState.update {
                         it.copy(
                             operation = null,
-                            message = apiError?.message ?: "Không thể kết nối hoặc đọc dữ liệu API. Vui lòng thử lại.",
+                            message = apiError?.message ?: if (active.mode == TaskSourceMode.DEMO) {
+                                "Không thể đọc hoặc lưu công việc trên máy. Vui lòng thử lại."
+                            } else {
+                                "Không thể kết nối hoặc đọc dữ liệu API. Vui lòng thử lại."
+                            },
                             messageIsError = true,
                             taskListLoadFailed = isTaskListLoad || it.taskListLoadFailed
                         )
@@ -390,9 +403,12 @@ class TaskViewModel(
             val application = context.applicationContext
             val auth = AuthRepository()
             initializer {
+                val database = GuestTaskDatabase.get(application).tasks()
                 TaskViewModel(
-                    TaskSources(ApiClient.taskRepository, BuildConfig.MOCK_API_TOKEN.isBlank(),
-                        auth.accountUids(), { auth.currentUser?.uid }),
+                    TaskSources(
+                        TaskRepository(ApiClient.taskApi, database), BuildConfig.MOCK_API_TOKEN.isBlank(),
+                        auth.accountUids(), { auth.currentUser?.uid }, database
+                    ),
                     SettingsRepository(application),
                     AndroidReminderScheduler(application),
                     createSavedStateHandle()

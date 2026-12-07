@@ -1,6 +1,6 @@
 # UTH Todo
 
-**Bài thực hành Tuần 08–09 · Lập trình Thiết bị Di động**
+**Bài thực hành Tuần 08–10 · Lập trình Thiết bị Di động**
 
 UTH Todo (UTH SmartTasks) là ứng dụng Android quản lý công việc học tập và sinh hoạt. Bản này hoàn thiện kiến trúc MVVM bằng Kotlin, Jetpack Compose và ViewModel. Chế độ khách dùng dữ liệu mẫu hoặc API TryApps. Tài khoản Google lưu và đồng bộ công việc qua Cloud Firestore.
 
@@ -32,7 +32,15 @@ UTH Todo (UTH SmartTasks) là ứng dụng Android quản lý công việc học
 
 - **View** hiển thị trạng thái của màn hình bằng Compose và chuyển thao tác người dùng qua callback. Skeleton xuất hiện ở Trang chủ, Danh sách và Thông báo khi đang tải mà chưa có dữ liệu.
 - **ViewModel** quản lý trạng thái form, bộ lọc, thống kê, thông báo và hồ sơ. `TaskViewModel` là nơi bắt đầu tìm hiểu luồng công việc từ UI đến dữ liệu.
-- **Model và dữ liệu** dùng `TaskSources` để chọn dữ liệu mẫu, Retrofit hoặc Firestore theo phiên. Task của khách và của tài khoản Google được lưu riêng.
+- **Model và dữ liệu** dùng `TaskSources` để chọn nguồn theo phiên. Chế độ khách dùng dữ liệu mẫu hoặc TryApps qua Retrofit và lưu cục bộ bằng Room. Tài khoản Google đồng bộ qua Firestore theo UID.
+
+## Lưu trữ cục bộ (Tuần 10)
+
+- **Preferences DataStore** lưu chế độ sáng/tối, màu chủ đạo và cỡ chữ. App tự chuyển ba giá trị này từ SharedPreferences khi nâng cấp.
+- **SharedPreferences** lưu tùy chọn nhắc việc, âm thanh, tổng kết và trạng thái đã đọc.
+- **Room** lưu công việc và việc nhỏ của khách qua các lần mở app. Chế độ dữ liệu mẫu chỉ khởi tạo danh sách một lần. Chế độ TryApps giữ danh sách đã tải và các thay đổi đã được API chấp nhận.
+
+Xem các bước thử trong [bài Tuần 10](../../Tuan-10/).
 
 ## API TryApps
 
@@ -46,7 +54,7 @@ Thêm `mockApiToken=YOUR_MOCK_API_TOKEN` vào `local.properties` ở thư mục 
 | PATCH | `tasks/{id}` | Sửa trường đã đổi, trạng thái hoàn thành hoặc việc nhỏ |
 | DELETE | `tasks/{id}` | Xóa công việc |
 
-TryApps dùng phản hồi mẫu. Bản demo giữ thay đổi CRUD của khách trong phiên app. Để lưu và đồng bộ giữa các thiết bị, dùng tài khoản Google với Firestore.
+TryApps dùng phản hồi mẫu. App giữ các thay đổi CRUD đã được API chấp nhận trong Room và áp dụng chúng khi tải lại danh sách. Nếu mất mạng, có thể xem dữ liệu đã tải. Thao tác ghi TryApps vẫn cần kết nối. Để đồng bộ giữa các thiết bị, dùng tài khoản Google với Firestore.
 
 ## Firebase và nhắc việc
 

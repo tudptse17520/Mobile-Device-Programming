@@ -32,6 +32,7 @@ interface TaskSource {
     val mode: TaskSourceMode
     val snapshot: List<Task>
     fun updates(): Flow<TaskSourceUpdate> = emptyFlow()
+    suspend fun restoreCache() {}
     suspend fun refresh() {}
     suspend fun refreshTask(id: Int) {}
     suspend fun create(request: CreateTaskRequest): Int
@@ -39,16 +40,25 @@ interface TaskSource {
     suspend fun delete(task: Task)
 }
 
-class TaskSources(
+class TaskSources internal constructor(
     private val tryApps: TaskRepository,
     private val useDemo: Boolean,
     val accountUids: Flow<String?> = flowOf(null),
     val currentUid: () -> String? = { null },
+    private val database: GuestTaskDao?,
     private val signedInSource: (String) -> TaskSource = { FirestoreTaskSource(it) }
 ) {
+    constructor(
+        tryApps: TaskRepository,
+        useDemo: Boolean,
+        accountUids: Flow<String?> = flowOf(null),
+        currentUid: () -> String? = { null },
+        signedInSource: (String) -> TaskSource = { FirestoreTaskSource(it) }
+    ) : this(tryApps, useDemo, accountUids, currentUid, null, signedInSource)
+
     fun forAccount(uid: String?): TaskSource = when {
         uid != null -> signedInSource(uid)
-        useDemo -> DemoTaskSource()
+        useDemo -> DemoTaskSource(database)
         else -> TryAppsTaskSource(tryApps)
     }
 }
@@ -56,6 +66,7 @@ class TaskSources(
 private class TryAppsTaskSource(private val repository: TaskRepository) : TaskSource {
     override val mode = TaskSourceMode.TRY_APPS
     override val snapshot: List<Task> get() = repository.snapshot()
+    override suspend fun restoreCache() = repository.restoreCache()
     override suspend fun refresh() { repository.loadTasks() }
     override suspend fun refreshTask(id: Int) { repository.loadTask(id) }
     override suspend fun create(request: CreateTaskRequest) = repository.create(request).id
@@ -63,22 +74,34 @@ private class TryAppsTaskSource(private val repository: TaskRepository) : TaskSo
     override suspend fun delete(task: Task) { repository.delete(task.id) }
 }
 
-private class DemoTaskSource : TaskSource {
+private class DemoTaskSource(private val database: GuestTaskDao?) : TaskSource {
     override val mode = TaskSourceMode.DEMO
-    override var snapshot: List<Task> = SampleTasks.items
+    override var snapshot: List<Task> = if (database == null) SampleTasks.items else emptyList()
         private set
+
+    override suspend fun refresh() {
+        if (database != null) snapshot = database.loadDemo()
+    }
 
     override suspend fun create(request: CreateTaskRequest): Int {
         val id = (snapshot.maxOfOrNull { it.id } ?: 0) + 1
-        snapshot = snapshot + request.toTask(id)
+        val task = request.toTask(id)
+        database?.save(GuestTaskRow(GuestTaskRow.DEMO, task))
+        snapshot = snapshot + task
         return id
     }
 
     override suspend fun patch(task: Task, request: PatchTaskRequest) {
-        snapshot = snapshot.map { if (it.id == task.id) request.applyTo(it) else it }
+        val current = snapshot.firstOrNull { it.id == task.id } ?: return
+        val updated = request.applyTo(current)
+        database?.save(GuestTaskRow(GuestTaskRow.DEMO, updated))
+        snapshot = snapshot.map { if (it.id == task.id) updated else it }
     }
 
-    override suspend fun delete(task: Task) { snapshot = snapshot.filterNot { it.id == task.id } }
+    override suspend fun delete(task: Task) {
+        database?.delete(GuestTaskRow.DEMO, task.id)
+        snapshot = snapshot.filterNot { it.id == task.id }
+    }
 }
 
 internal class FirestoreTaskSource(private val cloud: CloudTasks) : TaskSource {
