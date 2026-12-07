@@ -1,6 +1,6 @@
-# Tuần 08
+# Tuần 08–09
 
-Hoàn thiện kiến trúc MVVM cho dự án UTH Todo (UTH SmartTasks).
+Hoàn thiện kiến trúc MVVM cho UTH Todo (UTH SmartTasks). Bài thực hành và mã nguồn nằm trên nhánh `refactor/uth-todo-mvvm`.
 
-- [Bản MVVM (bản nộp)](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks)
-- [Bản thực hành trước refactor](https://github.com/tudptse17520/Mobile-Device-Programming/tree/main/Tuan-06/UTHSmartTasks)
+- [Bài Tuần 08–09 và mã nguồn bản nộp](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-08/)
+- [Bản thực hành trước refactor](../Tuan-06/UTHSmartTasks/)
