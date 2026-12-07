@@ -1,6 +1,6 @@
 # UTH Todo
 
-**Bài thực hành Tuần 08 · Lập trình Thiết bị Di động**
+**Bài thực hành Tuần 08–09 · Lập trình Thiết bị Di động**
 
 UTH Todo (UTH SmartTasks) là ứng dụng Android quản lý công việc học tập và sinh hoạt. Bản này hoàn thiện kiến trúc MVVM bằng Kotlin, Jetpack Compose và ViewModel. Chế độ khách dùng dữ liệu mẫu hoặc API TryApps. Tài khoản Google lưu và đồng bộ công việc qua Cloud Firestore.
 
@@ -28,7 +28,7 @@ UTH Todo (UTH SmartTasks) là ứng dụng Android quản lý công việc học
 | Thông báo | Xem lời nhắc, việc quá hạn và đánh dấu đã đọc. Mục **Demo thông báo MVVM** trong Cài đặt chuyển từ danh sách mẫu sang màn trống sau 10 giây. |
 | Cài đặt và Hồ sơ | Đổi giao diện, màu và cỡ chữ. Đăng nhập Google, cập nhật tên, đồng bộ và đăng xuất khi có cấu hình Firebase. |
 
-## Kiến trúc MVVM
+## Kiến trúc MVVM (Tuần 08–09)
 
 - **View** hiển thị trạng thái của màn hình bằng Compose và chuyển thao tác người dùng qua callback. Skeleton xuất hiện ở Trang chủ, Danh sách và Thông báo khi đang tải mà chưa có dữ liệu.
 - **ViewModel** quản lý trạng thái form, bộ lọc, thống kê, thông báo và hồ sơ. `TaskViewModel` là nơi bắt đầu tìm hiểu luồng công việc từ UI đến dữ liệu.
