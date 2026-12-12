@@ -1,22 +1,8 @@
 # UTH Todo
 
-**Bài thực hành Tuần 08–10 · Lập trình Thiết bị Di động**
-
-UTH Todo (UTH SmartTasks) là ứng dụng Android quản lý công việc học tập và sinh hoạt. Bản này hoàn thiện kiến trúc MVVM bằng Kotlin, Jetpack Compose và ViewModel. Chế độ khách dùng dữ liệu mẫu hoặc API TryApps. Tài khoản Google lưu và đồng bộ công việc qua Cloud Firestore.
+UTH Todo là ứng dụng Android quản lý công việc học tập và sinh hoạt. Dự án được phát triển xuyên suốt môn Lập trình Thiết bị Di động bằng Kotlin và Jetpack Compose, theo kiến trúc MVVM.
 
 [Thiết kế UTH Todo V2 trên Figma](https://www.figma.com/design/ItFPuy9lA4O0vzoeGlAQtl/UTH-Mobile--Copy-?node-id=0-1&m=dev) · [Prototype, luồng và API trên TryApps](https://share.tryapps.store/p/teach/thiet-bi-di-dong/)
-
-## Chạy nhanh
-
-1. Giải nén source và mở thư mục `UTHSmartTasks` trong Android Studio.
-2. Cài Android SDK 37 nếu IDE yêu cầu, đồng bộ Gradle rồi chạy cấu hình `app` trên máy ảo hoặc thiết bị Android 7.0 trở lên.
-3. Qua các màn giới thiệu và chọn **Dùng thử không cần tài khoản**. Chế độ này chạy được với dữ liệu mẫu ngay khi chưa đặt cấu hình Firebase hoặc token.
-
-Để build và chạy unit test từ thư mục dự án trên Windows, dùng Gradle Wrapper:
-
-```powershell
-.\gradlew.bat assembleDebug testDebugUnitTest
-```
 
 ## Tính năng
 
@@ -25,22 +11,32 @@ UTH Todo (UTH SmartTasks) là ứng dụng Android quản lý công việc học
 | Trang chủ | Xem công việc hôm nay, tiến độ hoàn thành và số việc còn lại theo nhóm. |
 | Danh sách | Tìm theo tên, lọc Học tập hoặc Cuộc sống, xem việc cần làm và đã xong. |
 | Thêm mới và Chi tiết | Tạo, sửa, xóa và đánh dấu hoàn thành. Chọn hạn, mức ưu tiên, nhắc việc và quản lý việc nhỏ. |
-| Thông báo | Xem lời nhắc, việc quá hạn và đánh dấu đã đọc. Mục **Demo thông báo MVVM** trong Cài đặt chuyển từ danh sách mẫu sang màn trống sau 10 giây. |
+| Thông báo | Xem lời nhắc, công việc quá hạn và đánh dấu đã đọc. Nhận nhắc việc trước hạn 15 phút và tổng kết cuối ngày khi bật trong Cài đặt. |
 | Cài đặt và Hồ sơ | Đổi giao diện, màu và cỡ chữ. Đăng nhập Google, cập nhật tên, đồng bộ và đăng xuất khi có cấu hình Firebase. |
 
-## Kiến trúc MVVM (Tuần 08–09)
+## Kiến trúc MVVM
 
-- **View** hiển thị trạng thái của màn hình bằng Compose và chuyển thao tác người dùng qua callback. Skeleton xuất hiện ở Trang chủ, Danh sách và Thông báo khi đang tải mà chưa có dữ liệu.
-- **ViewModel** quản lý trạng thái form, bộ lọc, thống kê, thông báo và hồ sơ. `TaskViewModel` là nơi bắt đầu tìm hiểu luồng công việc từ UI đến dữ liệu.
-- **Model và dữ liệu** dùng `TaskSources` để chọn nguồn theo phiên. Chế độ khách dùng dữ liệu mẫu hoặc TryApps qua Retrofit và lưu cục bộ bằng Room. Tài khoản Google đồng bộ qua Firestore theo UID.
+- **View** nhận trạng thái từ ViewModel và chuyển thao tác người dùng qua callback. Trang chủ, Danh sách và Thông báo có giao diện skeleton khi đang tải mà chưa có dữ liệu.
+- **ViewModel** quản lý trạng thái màn hình và xử lý thao tác. `TaskViewModel` phụ trách công việc, form và bộ lọc. Thông báo, cài đặt và hồ sơ có ViewModel riêng.
+- **Model và dữ liệu** chứa mô hình công việc, repository và nguồn lưu trữ. `TaskSources` chọn nguồn theo phiên. Chế độ khách dùng dữ liệu mẫu hoặc TryApps qua Retrofit và lưu trên máy bằng Room. Khi đăng nhập Google, công việc được đồng bộ qua Cloud Firestore theo UID.
 
-## Lưu trữ cục bộ (Tuần 10)
+## Lưu trữ cục bộ
 
 - **Preferences DataStore** lưu chế độ sáng/tối, màu chủ đạo và cỡ chữ. App tự chuyển ba giá trị này từ SharedPreferences khi nâng cấp.
 - **SharedPreferences** lưu tùy chọn nhắc việc, âm thanh, tổng kết và trạng thái đã đọc.
 - **Room** lưu công việc và việc nhỏ của khách qua các lần mở app. Chế độ dữ liệu mẫu chỉ khởi tạo danh sách một lần. Chế độ TryApps giữ danh sách đã tải và các thay đổi đã được API chấp nhận.
 
-Xem các bước thử trong [bài Tuần 10](../../Tuan-10/).
+## Chạy nhanh
+
+1. Mở thư mục `UTHSmartTasks` trong Android Studio.
+2. Cài Android SDK 37 nếu IDE yêu cầu, đồng bộ Gradle rồi chạy cấu hình `app` trên máy ảo hoặc thiết bị Android 7.0 trở lên.
+3. Qua các màn giới thiệu và chọn **Dùng thử không cần tài khoản**. Chế độ này chạy được với dữ liệu mẫu ngay khi chưa đặt cấu hình Firebase hoặc token.
+
+Để build và chạy unit test từ thư mục dự án trên Windows, dùng Gradle Wrapper:
+
+```powershell
+.\gradlew.bat assembleDebug testDebugUnitTest
+```
 
 ## API TryApps
 
