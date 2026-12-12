@@ -4,7 +4,9 @@ Kho lưu trữ các bài tập và sản phẩm thực hành trong quá trình h
 
 ## UTH Todo
 
-**[Bài nộp ELearning](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks)**
+**Bài nộp ELearning**
+
+**[Xem mã nguồn nộp bài](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks)**
 
 ---
 
