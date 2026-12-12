@@ -1,6 +1,8 @@
 package com.example.uthsmarttasks.auth.ui
 
 import android.content.Context
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.uthsmarttasks.auth.model.AuthUiState
@@ -19,6 +21,8 @@ class AuthViewModel(
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
     private val _profileError = MutableStateFlow<String?>(null)
     val profileError: StateFlow<String?> = _profileError.asStateFlow()
+    private val _profileUpdating = MutableStateFlow(false)
+    val profileUpdating = _profileUpdating.asStateFlow()
 
     private var isSigningOut = false
 
@@ -39,13 +43,15 @@ class AuthViewModel(
         }
     }
 
-    // Gọi Credential Manager, cần Activity context để hiện bảng chọn tài khoản
-    fun signInWithGoogle(activityContext: Context) {
+    fun signInWithGoogle(
+        clientId: String,
+        getCredential: suspend (GetCredentialRequest) -> GetCredentialResponse
+    ) {
         if (_uiState.value is AuthUiState.Loading || isSigningOut) return
         _uiState.value = AuthUiState.Loading
         viewModelScope.launch {
             val result = try {
-                repository.signInWithGoogle(activityContext)
+                repository.signInWithGoogle(clientId, getCredential)
             } catch (error: CancellationException) {
                 checkCurrentAuth()
                 throw error
@@ -83,30 +89,19 @@ class AuthViewModel(
     }
 
     fun updateDisplayName(name: String) {
-        if (name.isBlank() || _uiState.value is AuthUiState.Loading) return
+        if (name.isBlank() || _uiState.value !is AuthUiState.Success || _profileUpdating.value || isSigningOut) return
         _profileError.value = null
-        _uiState.value = AuthUiState.Loading
+        _profileUpdating.value = true
+        val uid = repository.currentUser?.uid
         viewModelScope.launch {
             try {
-                repository.updateDisplayName(name).fold(
-                    onSuccess = { user ->
-                        _uiState.value = AuthUiState.Success(
-                            email = user.email.orEmpty(),
-                            displayName = user.displayName,
-                            photoUrl = user.photoUrl?.toString()
-                        )
-                    },
-                    onFailure = { error ->
-                        _profileError.value = error.message ?: "Không cập nhật được hồ sơ."
-                        checkCurrentAuth()
-                    }
-                )
-            } catch (error: CancellationException) {
-                checkCurrentAuth()
-                throw error
-            } catch (error: Exception) {
-                _profileError.value = error.message ?: "Không cập nhật được hồ sơ."
-                checkCurrentAuth()
+                val result = repository.updateDisplayName(name)
+                if (uid == repository.currentUser?.uid && !isSigningOut) {
+                    result.onFailure { _profileError.value = it.message ?: "Không cập nhật được hồ sơ." }
+                    checkCurrentAuth()
+                }
+            } finally {
+                _profileUpdating.value = false
             }
         }
     }

@@ -7,8 +7,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 
-class CloudTasks(uid: String) {
-    private val tasks = FirebaseFirestore.getInstance().collection("users").document(uid).collection("tasks")
+class CloudTasks(uid: String, firestore: FirebaseFirestore = FirebaseFirestore.getInstance()) {
+    private val tasks = firestore.collection("users").document(uid).collection("tasks")
 
     fun observe(onTasks: (List<Task>, Boolean, Boolean) -> Unit, onError: (Exception) -> Unit) =
         tasks.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->

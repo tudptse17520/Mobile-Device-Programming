@@ -16,23 +16,35 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
-internal object AvatarStorage {
-    private const val MAX_BYTES = 1024 * 1024L
-    private const val MAX_DIMENSION = 512
+interface AvatarRepository {
+    val isAvailable: Boolean
+    suspend fun load(uid: String): Bitmap?
+    suspend fun upload(uid: String, uri: Uri): Bitmap
+}
 
-    val isAvailable: Boolean = BuildConfig.DEBUG &&
+internal class AvatarStorage(
+    private val context: Context,
+    private val storage: () -> FirebaseStorage = {
+        FirebaseStorage.getInstance().apply { useEmulator("10.0.2.2", 9199) }
+    }
+) : AvatarRepository {
+    private companion object {
+        const val MAX_BYTES = 1024 * 1024L
+        const val MAX_DIMENSION = 512
+    }
+
+    override val isAvailable: Boolean = BuildConfig.DEBUG &&
         (Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"))
 
     private val emulator by lazy {
         check(isAvailable)
-        FirebaseStorage.getInstance().apply {
-            useEmulator("10.0.2.2", 9199)
+        storage().apply {
             maxDownloadRetryTimeMillis = 5_000
             maxUploadRetryTimeMillis = 8_000
         }
     }
 
-    suspend fun load(uid: String): Bitmap? {
+    override suspend fun load(uid: String): Bitmap? {
         val bytes = try {
             avatar(uid).getBytes(MAX_BYTES).await()
         } catch (error: StorageException) {
@@ -42,7 +54,7 @@ internal object AvatarStorage {
         return withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
     }
 
-    suspend fun upload(context: Context, uid: String, uri: Uri): Bitmap {
+    override suspend fun upload(uid: String, uri: Uri): Bitmap {
         val (bitmap, jpeg) = withContext(Dispatchers.IO) {
             val image = decode(context, uri)
             val buffer = ByteArrayOutputStream()

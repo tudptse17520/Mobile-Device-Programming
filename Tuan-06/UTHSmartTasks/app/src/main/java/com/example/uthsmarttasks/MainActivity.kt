@@ -23,7 +23,7 @@ import com.example.uthsmarttasks.ui.theme.todoColors
 import com.example.uthsmarttasks.viewmodel.TaskViewModel
 
 class MainActivity : ComponentActivity() {
-    private val taskViewModel: TaskViewModel by viewModels()
+    private val taskViewModel: TaskViewModel by viewModels { TaskViewModel.factory(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
         taskViewModel.enableCloudSync()
         setContent {
             val authViewModel: AuthViewModel = viewModel()
-            val settings = taskViewModel.uiState.collectAsStateWithLifecycle().value
+            val settings = taskViewModel.settingsRepository.settings.collectAsStateWithLifecycle().value
             val isDark = settings.themeId == "dark" || (settings.themeId == "auto" && isSystemInDarkTheme())
             val colors = todoColors(isDark, settings.accentId)
             SideEffect {

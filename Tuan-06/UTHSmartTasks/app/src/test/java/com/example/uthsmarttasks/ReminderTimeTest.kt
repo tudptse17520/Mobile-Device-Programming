@@ -18,6 +18,12 @@ class ReminderTimeTest {
         assertNull(TaskReminder.reminderTime(time(20, 9, 0), time(20, 9, 1), zone))
     }
 
+    @Test fun dailySummaryUsesTheNextLocalNinePm() {
+        assertEquals(time(20, 21, 0), TaskReminder.dailySummaryTime(time(20, 20, 59), zone))
+        assertEquals(time(21, 21, 0), TaskReminder.dailySummaryTime(time(20, 21, 0), zone))
+        assertEquals(time(21, 21, 0), TaskReminder.dailySummaryTime(time(20, 23, 0), zone))
+    }
+
     private fun time(day: Int, hour: Int, minute: Int) = Calendar.getInstance(zone).apply {
         clear()
         set(2026, Calendar.NOVEMBER, day, hour, minute)

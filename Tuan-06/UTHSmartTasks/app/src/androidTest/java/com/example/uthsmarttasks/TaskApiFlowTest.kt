@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.WindowCompat
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.Espresso.pressBack
@@ -25,6 +26,9 @@ import com.example.uthsmarttasks.network.TaskRepository
 import com.example.uthsmarttasks.ui.TodoApp
 import com.example.uthsmarttasks.ui.theme.AppTypography
 import com.example.uthsmarttasks.ui.theme.todoColors
+import com.example.uthsmarttasks.data.SettingsRepository
+import com.example.uthsmarttasks.data.TaskSources
+import com.example.uthsmarttasks.notifications.AndroidReminderScheduler
 import com.example.uthsmarttasks.viewmodel.TaskViewModel
 import com.example.uthsmarttasks.viewmodel.taskDateFromToday
 import com.google.gson.Gson
@@ -33,14 +37,22 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.QueueDispatcher
+import okhttp3.mockwebserver.RecordedRequest
 import org.hamcrest.CoreMatchers.equalTo
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.Date
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class TaskApiFlowTest {
@@ -61,8 +73,9 @@ class TaskApiFlowTest {
 
     @Test fun openingListLoadsTasksAndDetailBackShowsOrigin() {
         val context = ui.activity.application
-        val settings = context.getSharedPreferences("uth_todo_settings", Application.MODE_PRIVATE)
-        val previousTheme = settings.getString("theme", null)
+        val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val settingsFile = File.createTempFile("design-audit", ".preferences_pb", context.cacheDir)
+        val testSettings = SettingsRepository(context, PreferenceDataStoreFactory.create(scope = settingsScope) { settingsFile })
         val testApp = FirebaseApp.initializeApp(context, FirebaseApp.getInstance().options, "designAudit")
         val auth = AuthViewModel(AuthRepository(FirebaseAuth.getInstance(testApp)))
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -84,17 +97,29 @@ class TaskApiFlowTest {
             Task(id = 9104, title = "Tập thể dục 30 phút", category = "life", date = today, time = "06:30", done = true)
         )
         val server = MockWebServer()
+        val initialLoad = CountDownLatch(1)
+        val refresh = CountDownLatch(1)
+        val pendingReads = listOf(initialLoad, refresh).iterator()
+        server.dispatcher = object : QueueDispatcher() {
+            @Synchronized
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/tasks" && pendingReads.hasNext()) {
+                    check(pendingReads.next().await(15, TimeUnit.SECONDS))
+                }
+                return super.dispatch(request)
+            }
+        }
         server.start()
         try {
+            runBlocking { testSettings.setTheme("light") }
             server.enqueue(MockResponse().setBody(gson.toJson(tasks)))
             val repository = TaskRepository(ApiClient.create(server.url("/").toString()))
             ui.runOnUiThread {
                 WindowCompat.setDecorFitsSystemWindows(ui.activity.window, false)
-                vm = TaskViewModel(context, repository, false)
-                vm.setTheme("light")
+                vm = TaskViewModel(TaskSources(repository, useDemo = false), testSettings, AndroidReminderScheduler(context))
             }
             ui.setContent {
-                val state = vm.uiState.collectAsState().value
+                val state = vm.settingsRepository.settings.collectAsState().value
                 MaterialTheme(colorScheme = todoColors(state.themeId == "dark"), typography = AppTypography) {
                     TodoApp(vm, auth)
                 }
@@ -109,7 +134,24 @@ class TaskApiFlowTest {
             ui.onNodeWithText("Bắt đầu ngay").performScrollTo().performClick()
             screenshot("ui-login")
             ui.onNodeWithText("Dùng thử không cần tài khoản").performScrollTo().performClick()
+            ui.waitUntil(5_000) { vm.uiState.value.loading }
+            ui.onNodeWithContentDescription("Đang tải dữ liệu").assertIsDisplayed()
+            ui.onNodeWithText("0/0 việc").assertDoesNotExist()
+            screenshot("ui-home-loading")
+
+            ui.onNodeWithText("Danh sách").performClick()
+            ui.onNodeWithContentDescription("Đang tải dữ liệu").assertIsDisplayed()
+            ui.onNodeWithText("0 việc chưa xong").assertDoesNotExist()
+            screenshot("ui-list-loading")
+
+            ui.onNodeWithText("Thông báo").performClick()
+            ui.onNodeWithContentDescription("Đang tải dữ liệu").assertIsDisplayed()
+            ui.onNodeWithText("Chưa có thông báo nào").assertDoesNotExist()
+            ui.onNodeWithText("Trang chủ").performClick()
+            initialLoad.countDown()
             waitLoaded()
+            ui.onNodeWithContentDescription("Đang tải dữ liệu").assertDoesNotExist()
+            ui.onNodeWithText(detail.title).assertExists()
             assertEquals("/tasks", server.takeRequest(5, TimeUnit.SECONDS)?.path)
             screenshot("ui-home")
 
@@ -124,6 +166,10 @@ class TaskApiFlowTest {
 
             server.enqueue(MockResponse().setBody(gson.toJson(tasks)))
             ui.onNodeWithText("Danh sách").performClick()
+            ui.waitUntil(5_000) { vm.uiState.value.loading }
+            ui.onNodeWithText(detail.title).assertExists()
+            ui.onNodeWithContentDescription("Đang tải dữ liệu").assertDoesNotExist()
+            refresh.countDown()
             waitLoaded()
             val request = server.takeRequest(5, TimeUnit.SECONDS)
             assertEquals("GET", request?.method)
@@ -156,10 +202,14 @@ class TaskApiFlowTest {
             screenshot("ui-profile")
             ui.onNodeWithText("Cài đặt").performClick()
             ui.onNodeWithText("Tối").performScrollTo().performClick()
+            ui.waitUntil(5_000) { testSettings.settings.value.themeId == "dark" }
             ui.onNodeWithText("Trang chủ").performClick()
             screenshot("ui-home-dark")
         } finally {
-            settings.edit().putString("theme", previousTheme).commit()
+            initialLoad.countDown()
+            refresh.countDown()
+            settingsScope.cancel()
+            settingsFile.delete()
             tasks.forEach { com.example.uthsmarttasks.notifications.TaskReminder.cancel(context, it.id) }
             testApp.delete()
             server.shutdown()
@@ -179,7 +229,7 @@ class TaskApiFlowTest {
             server.enqueue(MockResponse().setBody(gson.toJson(listOf(task))))
             val repository = TaskRepository(ApiClient.create(server.url("/").toString()))
             ui.runOnUiThread {
-                vm = TaskViewModel(context, repository, false)
+                vm = TaskViewModel(TaskSources(repository, useDemo = false), SettingsRepository(context), AndroidReminderScheduler(context))
                 vm.startGuestSession()
             }
             ui.setContent { MaterialTheme { TodoApp(vm, androidx.lifecycle.viewmodel.compose.viewModel()) } }
@@ -211,7 +261,7 @@ class TaskApiFlowTest {
             server.enqueue(MockResponse().setBody("[]"))
             val repository = TaskRepository(ApiClient.create(server.url("/").toString()))
             val auth = AuthViewModel(AuthRepository(FirebaseAuth.getInstance(testApp)))
-            ui.runOnUiThread { vm = TaskViewModel(context, repository, false) }
+            ui.runOnUiThread { vm = TaskViewModel(TaskSources(repository, useDemo = false), SettingsRepository(context), AndroidReminderScheduler(context)) }
             ui.setContent {
                 MaterialTheme(colorScheme = todoColors(false), typography = AppTypography) { TodoApp(vm, auth) }
             }
@@ -261,7 +311,7 @@ class TaskApiFlowTest {
             val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
             val repository = TaskRepository(ApiClient.create(server.url("/mock/teach/").toString()))
             ui.runOnUiThread {
-                vm = TaskViewModel(context, repository, false)
+                vm = TaskViewModel(TaskSources(repository, useDemo = false), SettingsRepository(context), AndroidReminderScheduler(context))
                 vm.startGuestSession()
             }
             ui.setContent { MaterialTheme { TodoApp(vm, androidx.lifecycle.viewmodel.compose.viewModel()) } }
