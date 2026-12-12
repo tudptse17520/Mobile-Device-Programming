@@ -4,9 +4,9 @@ Kho lưu trữ các bài tập và sản phẩm thực hành trong quá trình h
 
 ## UTH Todo
 
-Dự án thực hành trên lớp về quản lý công việc trên Android.
+**[Bài nộp ELearning](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks)**
 
-**[Xem mã nguồn nộp bài](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks)**
+---
 
 ## Danh sách bài tập
 
