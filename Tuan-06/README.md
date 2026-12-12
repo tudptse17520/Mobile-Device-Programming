@@ -1,13 +1,12 @@
-# Tuần 06 — Lập trình thiết bị di động
+# Tuần 06
 
-Ba bài tập được tổ chức thành ba project Android Studio độc lập, viết bằng Kotlin và Jetpack Compose:
+Các bài thực hành viết bằng Kotlin và Jetpack Compose. Mỗi dự án mở riêng trong Android Studio.
 
-| Project | Nội dung |
+| Dự án | Nội dung thực hành |
 |---|---|
-| [UTHSmartTasks](./UTHSmartTasks/) | UTH Todo V2: giao diện, mock REST API, nhắc việc và Google sign-in |
-| [DevicePermissions](./DevicePermissions/) | Nâng cao 01: luồng xin quyền vị trí, thông báo và camera |
-| [CryptoMarket](./CryptoMarket/) | Nâng cao 02: dashboard giá crypto, nhiều API đồng thời và cập nhật định kỳ |
+| [ProductApp](./ProductApp/) | Gọi REST API bằng Retrofit và hiển thị chi tiết sản phẩm. |
+| [UTH Todo](./UTHSmartTasks/) | Xây dựng các luồng Trang chủ, Danh sách và Chi tiết công việc, kết nối API TryApps. |
+| [DevicePermissions](./DevicePermissions/) | Nâng cao 01. Xin quyền vị trí, thông báo và camera. |
+| [CryptoMarket](./CryptoMarket/) | Nâng cao 02. Hiển thị giá tiền mã hóa, gọi nhiều API đồng thời và cập nhật định kỳ. |
 
-Bài thực hành REST API trước đó của Tuần 06 nằm trong [ProductApp](./ProductApp/). Project hiển thị chi tiết sản phẩm bằng Retrofit và Jetpack Compose.
-
-Mở từng thư mục project riêng trong Android Studio. Hướng dẫn build và cấu hình cục bộ nằm trong README của mỗi project.
+Link UTH Todo mở bản hoàn thiện của dự án được phát triển xuyên suốt môn học. Hướng dẫn chạy nằm trong README của từng dự án.
