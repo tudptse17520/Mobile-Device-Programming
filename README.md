@@ -2,11 +2,11 @@
 
 Kho lưu trữ các bài tập và sản phẩm thực hành trong quá trình học môn Lập trình Thiết bị Di động.
 
-## UTH Todo · Dự án thực hành trên lớp
+## UTH Todo
 
-UTH Todo là bài nộp thực hành trên lớp. Đây là ứng dụng Android quản lý công việc học tập và sinh hoạt, viết bằng Kotlin và Jetpack Compose theo kiến trúc MVVM. Ứng dụng hỗ trợ nhắc việc, lưu công việc trên thiết bị và đồng bộ qua Firestore khi đăng nhập Google.
+Dự án thực hành trên lớp về quản lý công việc trên Android.
 
-**[Mã nguồn UTH Todo trên GitHub](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks)** · [Hướng dẫn chạy](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks#chạy-nhanh)
+**[Xem mã nguồn nộp bài](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks)**
 
 ## Danh sách bài tập
 
