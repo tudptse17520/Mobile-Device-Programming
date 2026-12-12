@@ -13,7 +13,7 @@ Project độc lập trong thư mục Tuan-05/UTHAuth, tái sử dụng Google S
 - Thêm dữ liệu mẫu bằng nút riêng trong Cài đặt: 4 việc cho ngày hiện tại, 2 việc hoàn thành. Không tự tạo lại khi danh sách trống. Nhấn lại cùng ngày không ghi đè các ID mẫu đang có.
 - Preview HomeScreenPreview dùng dữ liệu mẫu, không cần đăng nhập.
 
-## Chạy trên máy này
+## Cách chạy
 
 1. Android Studio > Open > chọn thư mục UTHAuth (mở cửa sổ mới).
 2. Đặt cấu hình Android của project Firebase `fir-auth-uth` vào `app/google-services.json`, sau đó chạy Gradle Sync và mở app.
@@ -25,9 +25,8 @@ Project độc lập trong thư mục Tuan-05/UTHAuth, tái sử dụng Google S
 8. Nhấn “Thêm 4 công việc mẫu hôm nay”; về Trang chủ kiểm tra 2/4 và 50%. Tick một việc chưa xong để thấy 75%.
 9. Remote Config: tạo/publish các key trong app/src/main/res/xml/remote_config_defaults.xml rồi nhấn nút tải. Fetch có khoảng cách tối thiểu 1 giờ.
 
-CLI trên máy hiện tại chạy được kiểm tra version nhưng database:instances:list bị lỗi phụ thuộc Node (MODULE_NOT_FOUND), vì vậy chưa xác minh URL database, provider và rules đang chạy trên cloud. Không có service account/private key được thêm vào dự án.
+Để lấy lại cấu hình Android, đăng nhập Firebase CLI rồi chạy:
 
-Khi đã sửa Firebase CLI và đăng nhập, có thể lấy lại cấu hình Android bằng:
 ```powershell
 npx -y firebase-tools@latest apps:list --project fir-auth-uth
 npx -y firebase-tools@latest apps:sdkconfig ANDROID <FIREBASE_APP_ID> --project fir-auth-uth
