@@ -2,6 +2,12 @@
 
 Kho lưu trữ các bài tập và sản phẩm thực hành trong quá trình học môn Lập trình Thiết bị Di động.
 
+## UTH Todo · Dự án thực hành trên lớp
+
+UTH Todo là bài nộp thực hành trên lớp. Đây là ứng dụng Android quản lý công việc học tập và sinh hoạt, viết bằng Kotlin và Jetpack Compose theo kiến trúc MVVM. Ứng dụng hỗ trợ nhắc việc, lưu công việc trên thiết bị và đồng bộ qua Firestore khi đăng nhập Google.
+
+**[Mã nguồn UTH Todo trên GitHub](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks)** · [Hướng dẫn chạy](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks#chạy-nhanh)
+
 ## Danh sách bài tập
 
 | Tuần | Nội dung | Bài làm |
@@ -13,5 +19,5 @@ Kho lưu trữ các bài tập và sản phẩm thực hành trong quá trình h
 | Tuần 05 | Firebase Authentication, Realtime Database, Analytics và Remote Config | [Xem bài Tuần 05](./Tuan-05/) |
 | Tuần 06 | REST API, UTH SmartTasks, quyền Android và dữ liệu thị trường crypto | [Xem bài Tuần 06](./Tuan-06/) |
 | Tuần 07 | MVVM trong UTH SmartTasks và thực hành viết skill | [Xem bài Tuần 07](./Tuan-07/) |
-| Tuần 08–09 | Hoàn thiện UTH Todo theo kiến trúc MVVM | [Xem bài Tuần 08–09](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-08/) · [Mã nguồn UTH Todo](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-06/UTHSmartTasks) |
+| Tuần 08–09 | Hoàn thiện UTH Todo theo kiến trúc MVVM | [Xem bài Tuần 08–09](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-08/) |
 | Tuần 10 (tuần cuối) | Lưu trữ cục bộ trong UTH Todo với SharedPreferences, DataStore và Room | [Xem bài Tuần 10](https://github.com/tudptse17520/Mobile-Device-Programming/tree/refactor/uth-todo-mvvm/Tuan-10/) |
