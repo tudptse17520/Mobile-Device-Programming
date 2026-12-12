@@ -1,6 +1,6 @@
 # Tuần 10 · Tuần cuối
 
-Tuần cuối tiếp tục phát triển [UTH Todo](../Tuan-06/UTHSmartTasks/) từ bài MVVM Tuần 08–09. Chế độ khách lưu công việc trên thiết bị. Tài khoản Google tiếp tục đồng bộ công việc riêng qua Firestore.
+Sau khi chuyển đổi kiến trúc ở [Tuần 08–09](../Tuan-08/), [UTH Todo](../Tuan-06/UTHSmartTasks/) bổ sung lưu trữ cục bộ. Chế độ khách lưu công việc trên thiết bị. Tài khoản Google tiếp tục đồng bộ công việc riêng qua Firestore.
 
 | Công nghệ | Dữ liệu lưu trên thiết bị |
 |---|---|

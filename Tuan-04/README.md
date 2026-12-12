@@ -1,6 +1,6 @@
 # Tuần 04
 
-Bài tập cá nhân tuần 04 môn Lập trình Thiết bị Di động.
+Thực hành điều hướng với Navigation Compose và lập trình hướng đối tượng (OOP).
 
 ---
 
